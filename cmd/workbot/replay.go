@@ -18,14 +18,19 @@ import (
 	"github.com/bot-loop/work-bot/route"
 	"github.com/bot-loop/work-bot/runrecord"
 	"github.com/bot-loop/work-bot/slackevent"
+	"github.com/bot-loop/work-bot/wiki"
 )
 
 // app_mention만 받으므로 실행은 모두 사람이 부른 것이다.
 const trigger = "human"
 
+// --wiki 체크아웃의 저장소. 근거 링크에 쓴다.
+const wikiRepo = "bot-loop/llm-wiki"
+
 type options struct {
 	event, thread, lookup string
-	classifier            string
+	classifier, agent     string
+	wiki, wikiRev, python string
 	botVersion, dataScope string
 	out                   string
 }
@@ -131,6 +136,10 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&o.thread, "thread", "", "conversations.replies 응답 파일")
 	flags.StringVar(&o.lookup, "lookup", "", "조회 결과 파일")
 	flags.StringVar(&o.classifier, "classifier", "", "고정 분류 응답 파일")
+	flags.StringVar(&o.agent, "agent", "", "고정 에이전트 결과 파일")
+	flags.StringVar(&o.wiki, "wiki", "", "llm-wiki 체크아웃의 절대 경로")
+	flags.StringVar(&o.wikiRev, "wiki-rev", "", "체크아웃의 커밋 40자")
+	flags.StringVar(&o.python, "python", "/usr/bin/python3", "python3의 절대 경로")
 	flags.StringVar(&o.botVersion, "bot-version", "", "기록에 넣을 봇 버전")
 	flags.StringVar(&o.dataScope, "data-scope", "", "기록에 넣을 데이터 범위")
 	flags.StringVar(&o.out, "out", "out", "카드와 기록을 쓸 폴더")
@@ -159,12 +168,37 @@ func readInput(o options) (input, error) {
 		return input{}, err
 	}
 	b := &bot.Bot{Rules: rules, Threads: thread, Lookups: lookups}
+	if o.wiki != "" || o.wikiRev != "" {
+		if err := addWiki(b, o); err != nil {
+			return input{}, fmt.Errorf("--wiki: %w", err)
+		}
+	}
+	if o.agent != "" {
+		if b.Agent, err = readAgent(o.agent); err != nil {
+			return input{}, fmt.Errorf("--agent: %w", err)
+		}
+	}
 	if o.classifier != "" {
 		if err := addClassifier(b, o); err != nil {
 			return input{}, fmt.Errorf("--classifier: %w", err)
 		}
 	}
 	return input{event: ev, bot: b}, nil
+}
+
+func addWiki(b *bot.Bot, o options) error {
+	if _, ok := b.Lookups[route.WikiLookup]; ok {
+		return errors.New("--lookup의 wiki_lookup과 함께 쓰지 않음")
+	}
+	w, err := wiki.New(wiki.Config{Python: o.python, Dir: o.wiki, Repo: wikiRepo, Rev: o.wikiRev})
+	if err != nil {
+		return err
+	}
+	if b.Lookups == nil {
+		b.Lookups = map[route.Handler]bot.Lookup{}
+	}
+	b.Lookups[route.WikiLookup] = w
+	return nil
 }
 
 func addClassifier(b *bot.Bot, o options) error {

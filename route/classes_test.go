@@ -11,6 +11,7 @@ const testClasses = `version: 1
 classes:
   - {handler: issue_lookup, threshold: 0.7, describe: 이슈}
   - {handler: wiki_lookup, threshold: 0.8, describe: 문서}
+  - {handler: code_agent, threshold: 0.9, describe: 코드}
   - {handler: clarify, threshold: 0.9, describe: 그 밖}
 `
 
@@ -28,7 +29,7 @@ func TestDefaultClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.List()) != 3 || len(c.Hash()) != 16 {
+	if len(c.List()) != 4 || len(c.Hash()) != 16 {
 		t.Errorf("분기 %d개, 해시 %q", len(c.List()), c.Hash())
 	}
 }
@@ -96,6 +97,8 @@ func TestApply(t *testing.T) {
 		{"at_threshold", Guess{WikiLookup, 0.8}, RuleModel, WikiLookup, query, ""},
 		{"own_threshold", Guess{IssueLookup, 0.75}, RuleModel, Clarify, nil, askRepo},
 		{"issue_below", Guess{IssueLookup, 0.69}, RuleLowConfidence, Clarify, nil, askWhat},
+		{"code_below", Guess{CodeAgent, 0.89}, RuleLowConfidence, Clarify, nil, askWhat},
+		{"code", Guess{CodeAgent, 0.9}, RuleModel, CodeAgent, map[string]string{"question": text}, ""},
 		{"clarify", Guess{Clarify, 1}, RuleModel, Clarify, nil, askWhat},
 		{"zero", Guess{Clarify, 0}, RuleLowConfidence, Clarify, nil, askWhat},
 	}
@@ -131,5 +134,12 @@ func TestApplyRejects(t *testing.T) {
 				t.Errorf("got %+v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestRulesCannotPickCodeAgent(t *testing.T) {
+	_, err := Load([]byte("version: 1\nrules:\n  - {id: code-question, handler: code_agent, pattern: 코드}\n"))
+	if err == nil || !strings.Contains(err.Error(), "모르는 handler") {
+		t.Errorf("err = %v", err)
 	}
 }

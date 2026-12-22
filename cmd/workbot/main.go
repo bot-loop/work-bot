@@ -9,7 +9,7 @@ import (
 )
 
 const usage = `사용법:
-  workbot replay --event 파일 --thread 파일 [--lookup 파일] [--classifier 파일] --bot-version 판 --data-scope 범위 [--out 폴더]
+  workbot replay --event 파일 --thread 파일 [--lookup 파일] [--classifier 파일] [--wiki 폴더 --wiki-rev 커밋 --python 파일] [--agent 파일] --bot-version 판 --data-scope 범위 [--out 폴더]
   workbot label --runs 파일 --scores 파일 --run 실행id --route 분기 --evidence 출처/식별자`
 
 // 종료 코드.

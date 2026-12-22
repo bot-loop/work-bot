@@ -8,6 +8,9 @@ classes:
   - handler: wiki_lookup
     threshold: 0.8
     describe: '정한 규칙, 절차, 조사 결과처럼 문서에 적혀 있을 내용을 묻는다.'
+  - handler: code_agent
+    threshold: 0.9
+    describe: '코드가 어떻게 동작하는지, 어디에 구현돼 있는지처럼 저장소를 읽어야 답할 수 있다.'
   - handler: clarify
     threshold: 0.8
     describe: '인사, 잡담, 변경 요청이거나 무엇을 묻는지 알 수 없다.'
