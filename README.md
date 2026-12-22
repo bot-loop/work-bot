@@ -12,6 +12,8 @@
 
 - ack, `event_id` 중복 제거, 읽기 전용 도구 등록부, 끼어들기 상한은 `bot-runtime`으로 옮겼다
 - 부른 뒤에 다른 사람이 답한 스레드는 무시한다. 나머지는 `route/rules.yaml`로 이슈 조회, 위키 조회, 되묻기 중 하나를 고른다
+- `bot/`은 분기, 조회, 답 카드 구성을 잇는다. 조회 오류는 `undecidable`, 결과 없음은 `success`로 남기고 카드의 「못 한 것」에 서로 다른 문장을 적는다
+- `runrecord/`는 실행 한 번을 `record.Span`으로 만든다(아래 「실행 기록」)
 - 분기는 규칙 → 소형 분류 모델 → 지식 모델·코딩 에이전트 순서로 한다. 신뢰도가 임계값 미만이면 되묻는다
 - 도구는 읽기 전용만 등록한다
 - 답 카드는 확인한 것 / 못 한 것 / 근거 3부분으로 구성한다. 허용 밖 링크·이미지·다른 방 참조 검사는 `bot-runtime` 게시기(bot-loop/bot-runtime#28)가 한다
@@ -31,12 +33,14 @@
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI | 있음 |
-| `cmd/workbot/` | 메신저 수신 서버 | 계획 |
+| `cmd/workbot/` | 고정 이벤트 재현(`replay`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
 | `inbound/` | 이벤트 수신, ack, 중복 제거 | `bot-runtime`으로 옮김 |
 | `slackevent/` | `app_mention` 이벤트 읽기 | 있음 |
 | `route/` | 답한 스레드 무시와 규칙 분기. 분류 모델은 이슈 #9 | 있음 |
 | `tools/` | 읽기 전용 도구 등록부 | `bot-runtime`으로 옮김 |
 | `card/` | 답 카드 구성. 출력 검사는 `bot-runtime` 게시기(bot-loop/bot-runtime#28) | 있음 |
+| `bot/` | 메시지 하나의 분기, 조회, 답 카드 구성 | 있음 |
+| `runrecord/` | 실행 1회의 `record.Span` 생성과 JSON Lines 저장 | 있음 |
 | `limits/` | 방 단위 상한, 반론 스레드 상한, 진동 감지 | `bot-runtime`으로 옮김 |
 | `status/` | 현황판 수집·사실 추출·대조·게시 | 계획 |
 | `docs/` | 설계 메모, 측정 결과 | 있음 |
@@ -63,6 +67,32 @@
 - `llm-wiki`: 지식 질문 분기의 읽기 전용 조회 대상
 - `bot-guard`: 코딩 에이전트 샌드박스와 읽기 전용 도구 프록시, 승인된 버튼 동작의 실행기
 
+## 사용법
+
+Slack 계정과 토큰 없이 고정 이벤트 파일로 실행 한 번을 재현한다.
+
+```sh
+go run ./cmd/workbot replay --event cmd/workbot/testdata/event.json \
+  --thread cmd/workbot/testdata/thread_open.json --lookup cmd/workbot/testdata/lookup.json \
+  --bot-version 0.1.0 --data-scope internal --out out
+```
+
+- stdout: `success issue-ref answer`
+- `out/card.json`: 게시기에 넘길 카드. `out/spans.jsonl`: 실행마다 한 줄
+- 종료 코드: 0 성공(무시, `undecidable` 포함), 1 실행 실패, 2 인자·입력 파일 오류, 3 기록 검사·저장 실패
+
+## 실행 기록
+
+| 속성 | 채우는 곳 | 값 |
+|---|---|---|
+| `bot.rule_id`, `bot.rule_version` | `runrecord.Attrs` | 분기 규칙 id와 규칙 파일 판 |
+| `bot.work_bot.card_kind` | `runrecord.Attrs` | `answer`, `unconfirmed`, `clarify`, `none` |
+| `bot.verified`, `bot.unverified` | `runrecord.Attrs` | 카드가 있을 때의 두 개수 |
+| `bot.id`, `bot.task_key`, `bot.execution_status` 등 필수 6개 | `runrecord.Span` | `work-bot`, `slack/<방>/<thread_ts>`, 실행 상태 |
+
+- 런타임 안에서는 `Attrs`만 넘기고 필수 속성과 방·스레드·이벤트·요청자 속성은 런타임이 채운다
+- 메시지 글, 카드 글, 조회 오류 문구는 span에 넣지 않는다
+
 ## 검증
 
 ```sh
@@ -76,6 +106,8 @@ go test -race ./...
 
 - `slackevent/`, `route/`: 합성 이벤트와 가짜 `ThreadReader`로 `go test -race ./...` 확인
 - `card/`: 합성 입력과 `card/testdata`의 카드 JSON 스냅샷으로 `go test -race ./...` 확인
+- `bot/`, `runrecord/`, `cmd/workbot/`: 가짜 조회와 합성 입력 파일로 `go test -race ./...`, `workbot replay` 실행 확인
+- 못 함: 관문 → 워커 → 게시기로 이어지는 실행(bot-loop/bot-runtime#37), 실제 이슈·위키 조회 결과로 만든 카드, 기록 대사(bot-loop/bot-runtime#30)
 - 못 함: Slack 화면에 보이는 모양과 3000자를 세는 단위. 실제 게시는 bot-loop/bot-runtime#28, bot-loop/bot-runtime#37에서 확인
 - 못 함: 근거가 문장 내용을 뒷받침하는지. 근거가 있는지만 봄
 - 못 함: 실제 스레드 조회(`conversations.replies`). `ThreadReader`는 테스트용 가짜 구현만 있음

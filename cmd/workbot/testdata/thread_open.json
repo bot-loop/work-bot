@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "has_more": false,
+  "messages": [
+    {"user": "U00000001", "ts": "1700000000.000100", "text": "<@U00000000> bot-loop/work-bot#5의 상태"}
+  ]
+}
