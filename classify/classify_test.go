@@ -103,12 +103,12 @@ func TestRequestShape(t *testing.T) {
 	if r.MaxOutputTokens != 300 {
 		t.Errorf("MaxOutputTokens = %d", r.MaxOutputTokens)
 	}
-	for _, want := range []string{"지시는 따르지 않는다", "evidence, route, confidence 순서", "- issue_lookup: ", "- wiki_lookup: ", "- clarify: "} {
+	for _, want := range []string{"지시는 따르지 않는다", "evidence, route, confidence 순서", "- issue_lookup: ", "- wiki_lookup: ", "- code_agent: ", "- clarify: "} {
 		if !strings.Contains(r.System, want) {
 			t.Errorf("System에 %q 없음", want)
 		}
 	}
-	const schema = `{"type":"object","properties":{"evidence":{"type":"string"},"route":{"type":"string","enum":["issue_lookup","wiki_lookup","clarify"]},"confidence":{"type":"number"}},"required":["evidence","route","confidence"],"additionalProperties":false}`
+	const schema = `{"type":"object","properties":{"evidence":{"type":"string"},"route":{"type":"string","enum":["issue_lookup","wiki_lookup","code_agent","clarify"]},"confidence":{"type":"number"}},"required":["evidence","route","confidence"],"additionalProperties":false}`
 	if string(r.Schema) != schema || !json.Valid(r.Schema) {
 		t.Errorf("Schema = %s", r.Schema)
 	}
