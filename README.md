@@ -24,6 +24,7 @@
 - 끼어들기는 사람이 동의한 방 하나에서만 켜고, 방 단위로 모든 봇의 발언을 합산해 상한을 둔다
 - 봇끼리의 반론 스레드는 봇당 발언 상한과 진동 감지로 중단하고, 결론 대신 비교표와 남은 쟁점을 남긴다
 - 평일 아침 앞 평일의 답과 끼어들기 목록을 방마다 한 번 만들고, 사람이 누른 버튼과 반응을 Score로 바꾼다. 분류 모델이 고른 분기와 확신은 목록에 적지 않고 누른 사람도 남기지 않는다
+- 한 주의 분기 정확도, 답 채택률, 끼어들기 지표를 판정 수와 함께 적은 보고를 만든다. 봇은 저장소에 쓰지 않고 사람이 보고 파일을 PR로 올린다
 - 현황판: 이벤트 DB에서 사실을 추출하고, 도구 없는 모델이 그 사실로만 요약을 쓴다. 문장마다 근거를 대조해 근거 없는 행을 삭제한 뒤 게시한다. 집계 단위는 이슈와 팀(유닛)이다
 
 ## 하지 않는 일
@@ -37,7 +38,7 @@
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI | 있음 |
-| `cmd/workbot/` | 고정 이벤트 재현(`replay`), 분기 판정(`label`), 재채점 목록(`recheck`), 버튼·반응 판정(`score`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
+| `cmd/workbot/` | 고정 이벤트 재현(`replay`), 분기 판정(`label`), 재채점 목록(`recheck`), 버튼·반응 판정(`score`), 주간 보고(`report`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
 | `inbound/` | 이벤트 수신, ack, 중복 제거 | `bot-runtime`으로 옮김 |
 | `slackevent/` | `app_mention` 이벤트 읽기 | 있음 |
 | `route/` | 답한 스레드 무시와 규칙 분기, 분류 설정과 문턱 | 있음 |
@@ -45,6 +46,7 @@
 | `classify/` | 분류 요청 구성과 응답 검사. 제공자 연결은 bot-loop/bot-runtime#25 | 있음 |
 | `feedback/` | 실행 기록 읽기, 판정(Score) 저장, 비율 계산 | 있음 |
 | `recheck/` | 재채점 목록 구성, 버튼·반응 본문의 Score 변환. 예약 실행과 게시는 bot-loop/bot-runtime#31, bot-loop/bot-runtime#28 | 있음 |
+| `report/` | 주간 집계와 보고 글 | 있음 |
 | `wiki/` | llm-wiki 검색을 답 카드 초안으로 바꿈 | 있음 |
 | `agent/` | 코드 질문 위임과 답 검사. 샌드박스 실행은 bot-loop/bot-runtime#27 | 있음 |
 | `tools/` | 읽기 전용 도구 등록부 | `bot-runtime`으로 옮김 |
@@ -53,7 +55,7 @@
 | `runrecord/` | 실행 1회의 `record.Span` 생성과 JSON Lines 저장 | 있음 |
 | `limits/` | 방 단위 상한, 반론 스레드 상한, 진동 감지 | `bot-runtime`으로 옮김 |
 | `status/` | 현황판 수집·사실 추출·대조·게시 | 계획 |
-| `docs/` | 설계 메모, 측정 결과 | 있음 |
+| `docs/` | 설계 메모, 측정 결과. 실제 주간 보고는 `docs/reports/`에 두며 아직 없음 | 있음 |
 
 ## 권한 경계
 
@@ -127,6 +129,21 @@ go run ./cmd/workbot score --runs feedback/testdata/runs.jsonl --scores out/scor
 - `--links` 파일 형식: `{"<실행 id>": "<메시지 주소>"}`. `https` 주소만 링크로 넣는다
 - 답에 단 반응(`reaction_added`)은 `--posts`와 `--bot-user`를 함께 넘긴다. `--posts` 파일 형식: `[{"run_id", "channel", "ts"}]`
 
+한 주의 실행과 판정으로 주간 보고를 만든다. 모델은 부르지 않는다.
+
+```sh
+go run ./cmd/workbot report --runs feedback/testdata/runs.jsonl --scores report/testdata/scores.jsonl \
+  --week 2026-W51 --as-of 2026-12-22T10:00:00+09:00 --out out
+```
+
+- stdout: `2026-W51 실행 10건`. 보고는 `out/2026-W51.md`
+- `--out`의 기본값은 `docs/reports`. 합성 자료로 만든 보고는 `docs/reports`에 넣지 않는다
+- `--week`는 ISO 8601 주(월요일 0시 KST에 시작). `--as-of`는 판정 마감이고 기본값은 지금이다. 주가 끝나기 전이면 종료 코드 2
+- 금요일 답의 판정은 다음 월요일 아침 목록에서 생기므로 보고는 다음 주 화요일 이후에 만든다
+- 같은 주의 파일이 있으면 그대로 두고 종료 코드 3. 다시 만들려면 사람이 파일을 지운다
+- 비율의 분모는 판정이 있는 실행이고 끼어들기 반응률만 끼어들기 전체다. 분모가 0이면 `표본 없음`으로 적는다
+- 방, 사람, 실행 id, 메시지, 링크는 보고에 싣지 않는다. 규칙 id가 `route/rules.yaml`의 id 형식이 아니면 종료 코드 2
+
 지식 질문과 코드 질문은 다음과 같이 재현한다. 위키 검색은 `python3`(`--python`, 기본 `/usr/bin/python3`)를 실행하고 모델은 부르지 않는다.
 
 ```sh
@@ -178,9 +195,12 @@ go test -race ./...
 - 못 함: 근거가 문장 내용을 뒷받침하는지. 근거가 있는지만 봄
 - 못 함: 실제 스레드 조회(`conversations.replies`). `ThreadReader`는 테스트용 가짜 구현만 있음
 - 못 함: 확인한 직후부터 게시 전까지 달린 답은 거르지 못함
-- 못 함: 규칙이 실제 질문을 맞게 나누는 비율. 이슈 #14에서 측정
+- 못 함: 규칙이 실제 질문을 맞게 나누는 비율. 이슈 #14의 첫 실제 보고에서 측정
 - `model/`, `classify/`, `feedback/`: 고정 응답과 합성 실행 기록으로 `go test -race ./...`, `workbot replay --classifier`, `workbot label` 실행 확인
 - `recheck/`: 합성 실행 기록과 Slack 문서 형식의 합성 본문으로 `go test -race ./...`, `workbot recheck`, `workbot score` 실행 확인
+- `report/`: 합성 실행 기록과 합성 판정을 고정 보고와 바이트 단위로 비교하는 `go test -race ./...`, `workbot report` 실행 확인
+- 못 함: 실제 한 주의 보고. 실제 방의 실행과 판정이 있어야 함(이슈 #14)
+- 못 함: 사람이 눈에 띄는 답만 판정해서 생기는 치우침. 보고는 판정 수를 함께 적을 뿐 보정하지 않음
 - 못 함: 실제 방에 목록을 게시하고 버튼과 반응을 받는 것(bot-loop/bot-runtime#28, bot-loop/bot-runtime#31, bot-loop/bot-runtime#33). Slack 화면에 보이는 모양과 피부색이 붙은 반응 이름의 실제 형식
 - 못 함: 사람들이 도움됨과 채택을 구분해서 누르는지. 누르지 않으면 표본이 없음
 - 못 함: 실제 분류 모델의 응답, 지연, 비용. 제공자와 모델은 bot-loop/bot-runtime#25 뒤에 사람이 정함

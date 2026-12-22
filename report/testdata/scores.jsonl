@@ -1,0 +1,8 @@
+{"run_id":"Ev02","name":"answer_resolved","evidence":"manual/2026-12-21","value":"true","at":"2026-12-21T00:10:00Z"}
+{"run_id":"Ev03","name":"answer_resolved","evidence":"manual/2026-12-21","value":"true","at":"2026-12-21T00:11:00Z"}
+{"run_id":"Ev03","name":"answer_resolved","evidence":"manual/2026-12-21","value":"false","at":"2026-12-21T00:12:00Z"}
+{"run_id":"Ev03","name":"route_label","evidence":"manual/2026-12-21","value":"wiki_lookup","at":"2026-12-21T00:13:00Z"}
+{"run_id":"Ev04","name":"route_label","evidence":"manual/2026-12-21","value":"issue_lookup","at":"2026-12-21T00:14:00Z"}
+{"run_id":"Ev01","name":"route_label","evidence":"manual/2026-12-18","value":"issue_lookup","at":"2026-12-18T00:14:00Z"}
+{"run_id":"Ev06","name":"intervention_should_not_have","evidence":"manual/2026-12-21","value":"true","at":"2026-12-21T00:15:00Z"}
+{"run_id":"Ev01","name":"answer_resolved","evidence":"manual/2026-12-25","value":"true","at":"2026-12-25T00:15:00Z"}
