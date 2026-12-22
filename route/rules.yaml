@@ -1,0 +1,16 @@
+# 위에서 아래로 처음 맞는 규칙 하나를 쓴다. 어느 규칙에도 맞지 않으면 되묻는다.
+version: 1
+rules:
+  - id: issue-ref
+    handler: issue_lookup
+    pattern: '(?:^|[^A-Za-z0-9._/-])(?P<repo>[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})#(?P<number>[1-9][0-9]{0,9})\b'
+  - id: issue-url
+    handler: issue_lookup
+    pattern: 'https://github\.com/(?P<repo>[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})/(?:issues|pull)/(?P<number>[1-9][0-9]{0,9})\b'
+  - id: issue-number-only
+    handler: clarify
+    pattern: '(?:^|[^A-Za-z0-9._/-])#[1-9][0-9]{0,9}\b'
+    ask: '어느 저장소의 이슈인가요? 소유자/저장소#번호 형식으로 다시 불러 주세요.'
+  - id: wiki-topic
+    handler: wiki_lookup
+    pattern: '(?i)위키|문서|가이드|런북|\bwiki\b|\brunbook\b'

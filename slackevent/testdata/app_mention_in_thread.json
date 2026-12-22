@@ -1,0 +1,17 @@
+{
+  "token": "synthetic-token",
+  "team_id": "T00000000",
+  "api_app_id": "A00000000",
+  "type": "event_callback",
+  "event_id": "Ev00000002",
+  "event_time": 1700000100,
+  "event": {
+    "type": "app_mention",
+    "user": "U00000001",
+    "text": "<@U00000000> <https://github.com/a/b/pull/7|이 PR> 봐줘",
+    "ts": "1700000100.000200",
+    "thread_ts": "1700000000.000100",
+    "channel": "C00000001",
+    "event_ts": "1700000100.000200"
+  }
+}
