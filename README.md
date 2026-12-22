@@ -23,7 +23,7 @@
 - 답 카드는 확인한 것 / 못 한 것 / 근거 3부분으로 구성한다. 허용 밖 링크·이미지·다른 방 참조 검사는 `bot-runtime` 게시기(bot-loop/bot-runtime#28)가 한다
 - 끼어들기는 사람이 동의한 방 하나에서만 켜고, 방 단위로 모든 봇의 발언을 합산해 상한을 둔다
 - 봇끼리의 반론 스레드는 봇당 발언 상한과 진동 감지로 중단하고, 결론 대신 비교표와 남은 쟁점을 남긴다
-- 평일 아침 전날 답변을 다시 채점한다(사람 반응을 Score로)
+- 평일 아침 앞 평일의 답과 끼어들기 목록을 방마다 한 번 만들고, 사람이 누른 버튼과 반응을 Score로 바꾼다. 분류 모델이 고른 분기와 확신은 목록에 적지 않고 누른 사람도 남기지 않는다
 - 현황판: 이벤트 DB에서 사실을 추출하고, 도구 없는 모델이 그 사실로만 요약을 쓴다. 문장마다 근거를 대조해 근거 없는 행을 삭제한 뒤 게시한다. 집계 단위는 이슈와 팀(유닛)이다
 
 ## 하지 않는 일
@@ -37,13 +37,14 @@
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI | 있음 |
-| `cmd/workbot/` | 고정 이벤트 재현(`replay`), 분기 판정(`label`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
+| `cmd/workbot/` | 고정 이벤트 재현(`replay`), 분기 판정(`label`), 재채점 목록(`recheck`), 버튼·반응 판정(`score`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
 | `inbound/` | 이벤트 수신, ack, 중복 제거 | `bot-runtime`으로 옮김 |
 | `slackevent/` | `app_mention` 이벤트 읽기 | 있음 |
 | `route/` | 답한 스레드 무시와 규칙 분기, 분류 설정과 문턱 | 있음 |
 | `model/` | 모델 신원, 호출 기록, 데이터 범위 검사 | 있음 |
 | `classify/` | 분류 요청 구성과 응답 검사. 제공자 연결은 bot-loop/bot-runtime#25 | 있음 |
 | `feedback/` | 실행 기록 읽기, 판정(Score) 저장, 비율 계산 | 있음 |
+| `recheck/` | 재채점 목록 구성, 버튼·반응 본문의 Score 변환. 예약 실행과 게시는 bot-loop/bot-runtime#31, bot-loop/bot-runtime#28 | 있음 |
 | `wiki/` | llm-wiki 검색을 답 카드 초안으로 바꿈 | 있음 |
 | `agent/` | 코드 질문 위임과 답 검사. 샌드박스 실행은 bot-loop/bot-runtime#27 | 있음 |
 | `tools/` | 읽기 전용 도구 등록부 | `bot-runtime`으로 옮김 |
@@ -112,6 +113,20 @@ go run ./cmd/workbot label --runs feedback/testdata/runs.jsonl --scores out/scor
 
 - stdout: `wiki_lookup -> issue_lookup`
 
+앞 평일의 재채점 목록을 만들고, 목록에서 누른 버튼을 판정으로 바꾼다. 게시는 하지 않는다.
+
+```sh
+go run ./cmd/workbot recheck --runs feedback/testdata/runs.jsonl --room C00000001 --date 2026-12-21 --out out
+go run ./cmd/workbot score --runs feedback/testdata/runs.jsonl --scores out/scores.jsonl \
+  --event cmd/workbot/testdata/block_actions.json
+```
+
+- stdout: `목록 5건, 생략 0건`, `Ev03 answer_resolved true`
+- `--date`는 게시하는 날(KST). 월요일이면 금·토·일의 실행을 싣고 토·일이면 종료 코드 2
+- `out/recheck-C00000001-2026-12-21.json`이 이미 있으면 그대로 두고 종료 코드 3. 대상이 없으면 `대상 없음`과 종료 코드 0
+- `--links` 파일 형식: `{"<실행 id>": "<메시지 주소>"}`. `https` 주소만 링크로 넣는다
+- 답에 단 반응(`reaction_added`)은 `--posts`와 `--bot-user`를 함께 넘긴다. `--posts` 파일 형식: `[{"run_id", "channel", "ts"}]`
+
 지식 질문과 코드 질문은 다음과 같이 재현한다. 위키 검색은 `python3`(`--python`, 기본 `/usr/bin/python3`)를 실행하고 모델은 부르지 않는다.
 
 ```sh
@@ -165,6 +180,9 @@ go test -race ./...
 - 못 함: 확인한 직후부터 게시 전까지 달린 답은 거르지 못함
 - 못 함: 규칙이 실제 질문을 맞게 나누는 비율. 이슈 #14에서 측정
 - `model/`, `classify/`, `feedback/`: 고정 응답과 합성 실행 기록으로 `go test -race ./...`, `workbot replay --classifier`, `workbot label` 실행 확인
+- `recheck/`: 합성 실행 기록과 Slack 문서 형식의 합성 본문으로 `go test -race ./...`, `workbot recheck`, `workbot score` 실행 확인
+- 못 함: 실제 방에 목록을 게시하고 버튼과 반응을 받는 것(bot-loop/bot-runtime#28, bot-loop/bot-runtime#31, bot-loop/bot-runtime#33). Slack 화면에 보이는 모양과 피부색이 붙은 반응 이름의 실제 형식
+- 못 함: 사람들이 도움됨과 채택을 구분해서 누르는지. 누르지 않으면 표본이 없음
 - 못 함: 실제 분류 모델의 응답, 지연, 비용. 제공자와 모델은 bot-loop/bot-runtime#25 뒤에 사람이 정함
 - 못 함: 모델이 적은 확신이 실제 정답률과 맞는지. 문턱 0.8은 측정값이 아님
 - 못 함: 분류 응답의 `evidence`가 글에 실제로 있는 말인지. 확인하지 않음

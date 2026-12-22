@@ -1,0 +1,24 @@
+{
+  "type": "block_actions",
+  "team": {"id": "T00000001", "domain": "example"},
+  "user": {"id": "U00000002", "username": "example-user", "team_id": "T00000001"},
+  "api_app_id": "A00000001",
+  "container": {
+    "type": "message",
+    "message_ts": "1797811200.000100",
+    "channel_id": "C00000001",
+    "is_ephemeral": false
+  },
+  "channel": {"id": "C00000001", "name": "example-room"},
+  "message": {"type": "message", "user": "U00000001", "text": "아침 재채점 5건", "ts": "1797811200.000100"},
+  "actions": [
+    {
+      "action_id": "wb_resolved_yes",
+      "block_id": "example",
+      "text": {"type": "plain_text", "text": "답으로 채택", "emoji": true},
+      "value": "Ev03",
+      "type": "button",
+      "action_ts": "1797811860.000200"
+    }
+  ]
+}
