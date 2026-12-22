@@ -1,0 +1,54 @@
+{
+  "kind": "unconfirmed",
+  "text": "확인한 것 0건, 못 한 것 1건",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "확인한 것"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "없음",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "못 한 것"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "• 이슈 조회 결과가 없음",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "근거"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "없음",
+        "verbatim": true
+      }
+    }
+  ],
+  "evidence_ids": [],
+  "verified": 0,
+  "unverified": 1
+}

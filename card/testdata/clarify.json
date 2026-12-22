@@ -1,0 +1,24 @@
+{
+  "kind": "clarify",
+  "text": "질문을 확인해 주세요",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "질문 확인"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "무엇을 확인할까요? 이슈는 소유자/저장소#번호, 문서는 찾는 주제를 적어 주세요.",
+        "verbatim": true
+      }
+    }
+  ],
+  "evidence_ids": [],
+  "verified": 0,
+  "unverified": 0
+}
