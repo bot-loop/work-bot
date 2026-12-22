@@ -13,6 +13,8 @@
 - ack, `event_id` 중복 제거, 읽기 전용 도구 등록부, 끼어들기 상한은 `bot-runtime`으로 옮겼다
 - 부른 뒤에 다른 사람이 답한 스레드는 무시한다. 나머지는 `route/rules.yaml`로 이슈 조회, 위키 조회, 되묻기 중 하나를 고른다
 - 규칙에 맞지 않은 글은 분류 모델이 분기와 확신을 낸다. 확신이 `route/classes.yaml`의 문턱 미만이면 되묻는다. 모델 오류와 데이터 범위 거부는 `undecidable`로 남긴다
+- 지식 질문은 llm-wiki 체크아웃의 `tools/search.py`로 찾는다. 확인한 것은 「문서에 그 줄이 있음」까지다
+- 코드 질문(`code_agent`, 분류 모델만 고름)은 읽기 전용 에이전트에 넘긴다. 근거는 도구 프록시가 돌려준 객체만 쓴다. `customer` 데이터는 사내 밖 제공자에게 보내지 않는다
 - 사람이 고른 맞는 분기를 Score로 남기고 확신 구간별 정확도를 센다. 판정이 있는 실행만 분모다
 - `bot/`은 분기, 조회, 답 카드 구성을 잇는다. 조회 오류는 `undecidable`, 결과 없음은 `success`로 남기고 카드의 「못 한 것」에 서로 다른 문장을 적는다
 - `runrecord/`는 실행 한 번을 `record.Span`으로 만든다(아래 「실행 기록」)
@@ -42,6 +44,8 @@
 | `model/` | 모델 신원, 호출 기록, 데이터 범위 검사 | 있음 |
 | `classify/` | 분류 요청 구성과 응답 검사. 제공자 연결은 bot-loop/bot-runtime#25 | 있음 |
 | `feedback/` | 실행 기록 읽기, 판정(Score) 저장, 비율 계산 | 있음 |
+| `wiki/` | llm-wiki 검색을 답 카드 초안으로 바꿈 | 있음 |
+| `agent/` | 코드 질문 위임과 답 검사. 샌드박스 실행은 bot-loop/bot-runtime#27 | 있음 |
 | `tools/` | 읽기 전용 도구 등록부 | `bot-runtime`으로 옮김 |
 | `card/` | 답 카드 구성. 출력 검사는 `bot-runtime` 게시기(bot-loop/bot-runtime#28) | 있음 |
 | `bot/` | 메시지 하나의 분기, 조회, 답 카드 구성 | 있음 |
@@ -108,6 +112,22 @@ go run ./cmd/workbot label --runs feedback/testdata/runs.jsonl --scores out/scor
 
 - stdout: `wiki_lookup -> issue_lookup`
 
+지식 질문과 코드 질문은 다음과 같이 재현한다. 위키 검색은 `python3`(`--python`, 기본 `/usr/bin/python3`)를 실행하고 모델은 부르지 않는다.
+
+```sh
+git clone https://github.com/bot-loop/llm-wiki.git out/llm-wiki
+go run ./cmd/workbot replay --event cmd/workbot/testdata/event_wiki.json \
+  --thread cmd/workbot/testdata/thread_open.json --wiki "$PWD/out/llm-wiki" \
+  --wiki-rev "$(git -C out/llm-wiki rev-parse HEAD)" --bot-version 0.2.0 --data-scope internal --out out
+go run ./cmd/workbot replay --event cmd/workbot/testdata/event_unmatched.json \
+  --thread cmd/workbot/testdata/thread_open.json --classifier cmd/workbot/testdata/classifier_code.json \
+  --agent cmd/workbot/testdata/agent.json --bot-version 0.2.0 --data-scope internal --out out
+```
+
+- stdout: `success wiki-topic answer`, `success default-model answer`
+- `--agent` 파일 형식: `{"provider", "name", "exit_code", "refusal", "answer", "objects"}`. 프로세스를 띄우지 않는다
+- `--wiki`와 `--lookup`의 `wiki_lookup`은 함께 쓰지 않는다
+
 ## 실행 기록
 
 | 속성 | 채우는 곳 | 값 |
@@ -117,7 +137,7 @@ go run ./cmd/workbot label --runs feedback/testdata/runs.jsonl --scores out/scor
 | `bot.verified`, `bot.unverified` | `runrecord.Attrs` | 카드가 있을 때의 두 개수 |
 | `bot.work_bot.route` | `runrecord.Attrs` | 봇이 고른 분기. 모델을 썼으면 모델이 고른 분기. 무시한 실행에는 없음 |
 | `bot.confidence`, `bot.config_hash` | `runrecord.Attrs` | 모델의 확신과 분류 설정 판. 모델을 쓴 실행에만 |
-| `bot.work_bot.refusal` | `runrecord.Attrs` | 모델을 부르지 않은 이유(`data_scope`) |
+| `bot.work_bot.refusal` | `runrecord.Attrs` | 모델을 부르지 않은 이유(`data_scope`, 런처의 거부 코드) |
 | `gen_ai.*` | `runrecord.Steps` | 모델 호출마다 단계 하나. `spans.jsonl`에는 남지 않음 |
 | `bot.id`, `bot.task_key`, `bot.execution_status` 등 필수 6개 | `runrecord.Span` | `work-bot`, `slack/<방>/<thread_ts>`, 실행 상태 |
 
@@ -149,4 +169,7 @@ go test -race ./...
 - 못 함: 모델이 적은 확신이 실제 정답률과 맞는지. 문턱 0.8은 측정값이 아님
 - 못 함: 분류 응답의 `evidence`가 글에 실제로 있는 말인지. 확인하지 않음
 - 못 함: 워커 프로세스에 모델 키 말고 다른 토큰이 없는지. bot-runtime과 bot-deploy의 설정에 달림
+- `wiki/`, `agent/`: 가짜 검색기와 가짜 실행기로 `go test -race ./...`, llm-wiki 5f191d5를 받은 `workbot replay --wiki`, `workbot replay --agent` 실행 확인
+- 못 함: 실제 샌드박스와 도구 프록시를 거친 에이전트 실행(bot-loop/bot-runtime#27, bot-loop/bot-guard#11, bot-loop/bot-guard#16)
+- 못 함: 위키 검색 결과가 질문과 관련 있는지. 낱말 하나만 맞아도 결과가 나옴
 - 폴더 표의 `계획` 항목은 코드가 없어 검증을 돌리지 못함

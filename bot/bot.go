@@ -26,6 +26,12 @@ type Classifier interface {
 	Classify(ctx context.Context, text string) (route.Guess, model.Call, error)
 }
 
+// Delegate는 모델을 부르는 처리기다. Handle이 부르기 전에 Model로 데이터 범위를 확인한다.
+type Delegate interface {
+	Model() model.Ref
+	Look(ctx context.Context, args map[string]string) (card.Draft, model.Call, error)
+}
+
 // RefusedError는 처리기를 실행하지 않고 거부했다는 뜻이다. Code는 기록에 남는다.
 type RefusedError struct{ Code string }
 
@@ -47,6 +53,7 @@ type Bot struct {
 	Rules   *route.Rules
 	Threads route.ThreadReader
 	Lookups map[route.Handler]Lookup
+	Agent   Delegate // nil이면 코드 조회가 연결되지 않은 것으로 본다. code_agent는 Lookups를 보지 않는다
 
 	Classifier Classifier     // nil이면 규칙에 맞지 않은 글을 바로 되묻는다
 	Classes    *route.Classes // Classifier가 있으면 필요
@@ -95,6 +102,10 @@ func (b *Bot) Handle(ctx context.Context, ev slackevent.Event) (Result, error) {
 		return answered(ctx, res, Success, c, err)
 	}
 
+	if d.Handler == route.CodeAgent {
+		return b.delegate(ctx, res)
+	}
+
 	name := lookupNames[d.Handler]
 	lookup := b.Lookups[d.Handler]
 	if lookup == nil {
@@ -114,6 +125,46 @@ func (b *Bot) Handle(ctx context.Context, ev slackevent.Event) (Result, error) {
 		res.LookupErr = lookErr
 		c, err := unconfirmed(name + " 조회에 실패해 확인하지 못함")
 		return answered(ctx, res, Undecidable, c, err)
+	}
+	c, err := card.Build(draft)
+	return answered(ctx, res, Success, c, err)
+}
+
+// delegate는 코드 질문을 Agent에 넘긴다. 답을 받지 못하면 못 한 것만 적은 카드를 undecidable로 끝낸다.
+func (b *Bot) delegate(ctx context.Context, res Result) (Result, error) {
+	undecided := func(line string) (Result, error) {
+		c, err := unconfirmed(line)
+		return answered(ctx, res, Undecidable, c, err)
+	}
+	const lookFailed = "코드 조회에 실패해 확인하지 못함"
+
+	if b.Agent == nil {
+		return undecided("코드 조회가 연결되지 않아 확인하지 못함")
+	}
+	if err := b.Models.Allow(b.Agent.Model()); err != nil {
+		if errors.Is(err, model.ErrScope) {
+			res.Refusal = RefusedScope
+			return undecided("고객 데이터라서 외부 모델을 쓰는 코드 조회를 하지 않음")
+		}
+		res.LookupErr = err
+		return undecided(lookFailed)
+	}
+	draft, call, lookErr := b.Agent.Look(ctx, res.Decision.Args)
+	// 모델을 부르지 않은 실행은 빈 Call을 돌려준다.
+	if call != (model.Call{}) {
+		res.Calls = append(res.Calls, call)
+	}
+	if err := ctx.Err(); err != nil {
+		return failed(ctx, res, errors.Join(err, lookErr))
+	}
+	var refused RefusedError
+	switch {
+	case errors.As(lookErr, &refused):
+		res.Refusal = refused.Code
+		return undecided("코드 조회를 실행하지 않아 확인하지 못함")
+	case lookErr != nil:
+		res.LookupErr = lookErr
+		return undecided(lookFailed)
 	}
 	c, err := card.Build(draft)
 	return answered(ctx, res, Success, c, err)

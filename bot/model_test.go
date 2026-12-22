@@ -146,6 +146,22 @@ func TestHandleRefusesCustomerData(t *testing.T) {
 			}
 		}
 	})
+	t.Run("agent", func(t *testing.T) {
+		// 분류기는 사내 제공자, 에이전트는 사내 밖 제공자다.
+		agent := &fakeDelegate{ref: model.Ref{Provider: "outside-provider", Name: "m"}, draft: draft}
+		b := newModelBot(t, codeGuess(), nil)
+		b.Models = model.Scope{DataScope: "customer", Internal: []string{testRef.Provider}}
+		b.Agent = agent
+		res, err := b.Handle(context.Background(), event(unmatched))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := unverifiedCard(t, "고객 데이터라서 외부 모델을 쓰는 코드 조회를 하지 않음")
+		if len(agent.args) != 0 || len(res.Calls) != 1 || res.Status != Undecidable ||
+			res.Refusal != RefusedScope || !reflect.DeepEqual(res.Card, want) {
+			t.Errorf("args = %v, res = %+v", agent.args, res)
+		}
+	})
 }
 
 type noNameClassifier struct{ fakeClassifier }
@@ -184,5 +200,94 @@ func TestHandleClassifyDeadline(t *testing.T) {
 		if err == nil || res.Status != status || res.Card != nil || len(res.Calls) != 1 {
 			t.Errorf("%s: res = %+v, err = %v", status, res, err)
 		}
+	}
+}
+
+var agentRef = model.Ref{Provider: "example-provider", Name: "example-agent-model"}
+
+type fakeDelegate struct {
+	ref   model.Ref
+	draft card.Draft
+	err   error
+	wait  bool // ctx가 끝날 때까지 기다린다
+	args  []map[string]string
+}
+
+func (f *fakeDelegate) Model() model.Ref { return f.ref }
+
+func (f *fakeDelegate) Look(ctx context.Context, args map[string]string) (card.Draft, model.Call, error) {
+	f.args = append(f.args, args)
+	call := model.Call{Step: "code_agent", Ref: f.ref}
+	if f.wait {
+		<-ctx.Done()
+		return card.Draft{}, call, ctx.Err()
+	}
+	var refused RefusedError
+	if errors.As(f.err, &refused) {
+		call = model.Call{}
+	}
+	return f.draft, call, f.err
+}
+
+// codeGuess는 code_agent를 고르는 분류기다.
+func codeGuess() *fakeClassifier {
+	return &fakeClassifier{guess: route.Guess{Handler: route.CodeAgent, Confidence: 0.93}}
+}
+
+func TestHandleDelegates(t *testing.T) {
+	down := errors.New("synthetic_down")
+	classifyCall := model.Call{Step: "classify", Ref: testRef}
+	agentCall := model.Call{Step: "code_agent", Ref: agentRef}
+	tests := []struct {
+		name    string
+		agent   *fakeDelegate
+		status  string
+		card    *card.Card
+		refusal string
+		lookErr error
+		calls   []model.Call
+	}{
+		{"answer", &fakeDelegate{ref: agentRef, draft: draft}, Success, mustBuild(t, draft), "", nil,
+			[]model.Call{classifyCall, agentCall}},
+		{"not_connected", nil, Undecidable, unverifiedCard(t, "코드 조회가 연결되지 않아 확인하지 못함"), "", nil,
+			[]model.Call{classifyCall}},
+		{"refused", &fakeDelegate{ref: agentRef, draft: draft, err: RefusedError{Code: "policy_missing"}}, Undecidable,
+			unverifiedCard(t, "코드 조회를 실행하지 않아 확인하지 못함"), "policy_missing", nil, []model.Call{classifyCall}},
+		{"error", &fakeDelegate{ref: agentRef, draft: draft, err: down}, Undecidable,
+			unverifiedCard(t, "코드 조회에 실패해 확인하지 못함"), "", down, []model.Call{classifyCall, agentCall}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Lookups에 같은 이름을 넣어도 부르지 않는다.
+			lookups := map[route.Handler]Lookup{route.CodeAgent: returns(draft, errors.New("lookup"))}
+			b := newModelBot(t, codeGuess(), lookups)
+			if tt.agent != nil {
+				b.Agent = tt.agent
+			}
+			res, err := b.Handle(context.Background(), event(unmatched))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Status != tt.status || res.Refusal != tt.refusal || !errors.Is(res.LookupErr, tt.lookErr) {
+				t.Errorf("res = %+v", res)
+			}
+			if !reflect.DeepEqual(res.Card, tt.card) || !reflect.DeepEqual(res.Calls, tt.calls) {
+				t.Errorf("card = %+v, calls = %+v", res.Card, res.Calls)
+			}
+			if tt.agent != nil && !reflect.DeepEqual(tt.agent.args, []map[string]string{{"question": unmatched}}) {
+				t.Errorf("args = %v", tt.agent.args)
+			}
+		})
+	}
+}
+
+func TestHandleDelegateDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	b := newModelBot(t, codeGuess(), nil)
+	b.Agent = &fakeDelegate{ref: agentRef, wait: true}
+	res, err := b.Handle(ctx, event(unmatched))
+	if err == nil || res.Status != Timeout || res.Card != nil || len(res.Calls) != 2 {
+		t.Errorf("res = %+v, err = %v", res, err)
 	}
 }

@@ -15,6 +15,78 @@ func TestReplayModels(t *testing.T) {
 			"--bot-version": "0.2.0", "--data-scope": scope,
 		}
 	}
+	t.Run("agent", func(t *testing.T) {
+		out := t.TempDir()
+		args := unmatched("testdata/classifier_code.json", "internal")
+		args["--agent"] = "testdata/agent.json"
+		code, stdout, stderr := runReplay(context.Background(), replayArgs(out, args))
+		if code != exitOK || stdout != "success default-model answer\n" || stderr != "" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		if span := spans(t, out)[0]; span["bot.work_bot.route"] != "code_agent" || span["bot.verified"] != 1.0 {
+			t.Errorf("span = %v", span)
+		}
+	})
+	t.Run("agent_refused", func(t *testing.T) {
+		out := t.TempDir()
+		args := unmatched("testdata/classifier_code.json", "internal")
+		args["--agent"] = writeFile(t, `{"provider":"p","name":"m","exit_code":125,"refusal":"policy_missing"}`)
+		code, stdout, stderr := runReplay(context.Background(), replayArgs(out, args))
+		if code != exitOK || stdout != "undecidable default-model unconfirmed\n" || stderr != "" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		if got := spans(t, out)[0]["bot.work_bot.refusal"]; got != "policy_missing" {
+			t.Errorf("refusal = %v", got)
+		}
+	})
+
+	// 가짜 체크아웃과 실행되지 않는 python으로 --wiki 연결까지 본다.
+	checkout := t.TempDir()
+	for _, name := range []string{"tools/search.py", "wiki/index.md"} {
+		path := filepath.Join(checkout, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wikiArgs := func(override map[string]string) map[string]string {
+		args := map[string]string{
+			"--event": "testdata/event_wiki.json", "--lookup": "", "--wiki": checkout,
+			"--wiki-rev": strings.Repeat("a", 40), "--python": filepath.Join(checkout, "no-python"),
+		}
+		for k, v := range override {
+			args[k] = v
+		}
+		return args
+	}
+	t.Run("wiki_flag", func(t *testing.T) {
+		code, stdout, stderr := runReplay(context.Background(), replayArgs(t.TempDir(), wikiArgs(nil)))
+		if code != exitOK || stdout != "undecidable wiki-topic unconfirmed\n" || stderr != "위키 검색을 실행하지 못함\n" {
+			t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+	})
+	for name, tt := range map[string]struct {
+		override map[string]string
+		stderr   string
+	}{
+		"wiki_twice":     {wikiArgs(map[string]string{"--lookup": writeFile(t, `{"wiki_lookup":{"error":"not_found"}}`)}), "함께 쓰지 않음"},
+		"wiki_no_rev":    {wikiArgs(map[string]string{"--wiki-rev": ""}), "--wiki"},
+		"rev_no_wiki":    {wikiArgs(map[string]string{"--wiki": ""}), "--wiki"},
+		"agent_no_model": {map[string]string{"--agent": writeFile(t, `{"exit_code":0}`)}, "--agent"},
+		"agent_unknown":  {map[string]string{"--agent": writeFile(t, `{"provider":"p","name":"m","x":1}`)}, "--agent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "out")
+			code, stdout, stderr := runReplay(context.Background(), replayArgs(out, tt.override))
+			if code != exitUsage || stdout != "" || !strings.Contains(stderr, tt.stderr) {
+				t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			assertNoFile(t, out)
+		})
+	}
+
 	broken := writeFile(t, `{"provider":"example-provider","name":"m","error":"synthetic_down"}`)
 	tests := []struct {
 		name, classifier, scope string

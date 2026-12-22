@@ -8,6 +8,9 @@ import (
 	"github.com/bot-loop/work-bot/slackevent"
 )
 
+// CodeAgent는 분류 모델만 고르는 분기다. 규칙 파일에는 적을 수 없다.
+const CodeAgent Handler = "code_agent"
+
 // 규칙 파일 밖에서 코드가 정하는 규칙 id다.
 const (
 	RuleAnswered = "ignore-answered-thread"

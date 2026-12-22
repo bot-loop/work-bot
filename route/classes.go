@@ -50,7 +50,7 @@ var defaultClasses []byte
 // Known은 h가 코드가 아는 분기인지 본다.
 func Known(h Handler) bool {
 	switch h {
-	case IssueLookup, WikiLookup, Clarify:
+	case IssueLookup, WikiLookup, CodeAgent, Clarify:
 		return true
 	}
 	return false
@@ -143,6 +143,8 @@ func (c *Classes) Apply(d Decision, g Guess, text string) (Decision, error) {
 	switch g.Handler {
 	case WikiLookup:
 		out.Handler, out.Args, out.Ask = WikiLookup, map[string]string{"query": text}, ""
+	case CodeAgent:
+		out.Handler, out.Args, out.Ask = CodeAgent, map[string]string{"question": text}, ""
 	case IssueLookup:
 		// 저장소와 번호는 규칙만 뽑는다. 모델이 만든 인자로 조회하지 않는다.
 		out.Ask = askIssueRepo

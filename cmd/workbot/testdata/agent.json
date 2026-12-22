@@ -1,0 +1,15 @@
+{
+  "provider": "example-provider",
+  "name": "example-agent-model",
+  "exit_code": 0,
+  "refusal": "",
+  "answer": {
+    "claims": [
+      {"evidence_ids": ["file:github/bot-loop/work-bot/route/decide.go"], "text": "합성 답: 분기는 route/decide.go에 있음"}
+    ],
+    "unverified": ["배포된 버전과 같은지"]
+  },
+  "objects": [
+    {"id": "file:github/bot-loop/work-bot/route/decide.go", "label": "route/decide.go", "url": "https://github.com/bot-loop/work-bot/blob/main/route/decide.go"}
+  ]
+}
