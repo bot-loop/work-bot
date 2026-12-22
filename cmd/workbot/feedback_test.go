@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bot-loop/work-bot/recheck"
 )
 
 func TestReplayModels(t *testing.T) {
@@ -145,16 +150,7 @@ func labelArgs(scores string, override map[string]string) []string {
 		"--runs": "../../feedback/testdata/runs.jsonl", "--scores": scores,
 		"--run": "Ev04", "--route": "issue_lookup", "--evidence": "manual/check",
 	}
-	for k, v := range override {
-		values[k] = v
-	}
-	args := []string{"label"}
-	for k, v := range values {
-		if v != "" {
-			args = append(args, k, v)
-		}
-	}
-	return args
+	return flagArgs("label", values, override)
 }
 
 func TestFeedbackFlow(t *testing.T) {
@@ -197,4 +193,142 @@ func TestFeedbackFlow(t *testing.T) {
 	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "판정 저장") {
 		t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
 	}
+
+	t.Run("recheck", testRecheck)
+	t.Run("score", testScore)
+}
+
+func testRecheck(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	values := map[string]string{
+		"--runs": "../../feedback/testdata/runs.jsonl", "--room": "C00000001", "--date": "2026-12-21", "--out": out,
+		"--links": writeFile(t, `{"Ev03":"https://example.slack.com/archives/C00000001/p1"}`),
+	}
+	code, stdout, stderr := runReplay(context.Background(), flagArgs("recheck", values, nil))
+	if code != exitOK || stdout != "목록 5건, 생략 0건\n" || stderr != "" {
+		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+	path := filepath.Join(out, "recheck-C00000001-2026-12-21.json")
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg recheck.Message
+	if err := json.Unmarshal(first, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if msg.Key != "recheck/C00000001/2026-12-21" || !strings.Contains(string(first), "<https://example.slack.com/archives/C00000001/p1|메시지 열기>") {
+		t.Errorf("목록 = %s", first)
+	}
+
+	// 같은 날의 목록은 다시 만들지 않는다.
+	code, stdout, stderr = runReplay(context.Background(), flagArgs("recheck", values, map[string]string{"--links": ""}))
+	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "목록 저장") {
+		t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, first) {
+		t.Errorf("목록이 바뀜: %s, err = %v", again, err)
+	}
+
+	for name, tt := range map[string]struct {
+		override map[string]string
+		code     int
+		stdout   string
+	}{
+		"nothing":   {map[string]string{"--room": "C00000003"}, exitOK, "대상 없음\n"},
+		"weekend":   {map[string]string{"--date": "2026-12-20"}, exitUsage, ""},
+		"bad_date":  {map[string]string{"--date": "12-21"}, exitUsage, ""},
+		"bad_room":  {map[string]string{"--room": "../C1"}, exitUsage, ""},
+		"bad_links": {map[string]string{"--links": writeFile(t, `[]`)}, exitUsage, ""},
+		"bad_runs":  {map[string]string{"--runs": writeFile(t, "{\n")}, exitUsage, ""},
+		"no_room":   {map[string]string{"--room": ""}, exitUsage, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "out")
+			tt.override["--out"] = dir
+			code, stdout, stderr := runReplay(context.Background(), flagArgs("recheck", values, tt.override))
+			if code != tt.code || stdout != tt.stdout || (stderr == "") != (code == exitOK) {
+				t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			assertNoFile(t, dir)
+		})
+	}
+}
+
+func testScore(t *testing.T) {
+	scores := filepath.Join(t.TempDir(), "scores.jsonl")
+	values := map[string]string{
+		"--runs": "../../feedback/testdata/runs.jsonl", "--scores": scores, "--event": "testdata/block_actions.json",
+	}
+	reaction := func(emoji string) map[string]string {
+		return map[string]string{
+			"--event": writeFile(t, `{"type":"event_callback","event_id":"Ev0REACT","event":{"type":"reaction_added",`+
+				`"user":"U00000002","reaction":"`+emoji+`","item_user":"U00000001","event_ts":"1797811920.000300",`+
+				`"item":{"type":"message","channel":"C00000001","ts":"1766019602.000100"}}}`),
+			"--posts":    writeFile(t, `[{"run_id":"Ev03","channel":"C00000001","ts":"1766019602.000100"}]`),
+			"--bot-user": "U00000001",
+		}
+	}
+	for _, tt := range []struct {
+		override map[string]string
+		stdout   string
+	}{
+		{nil, "Ev03 answer_resolved true\n"},
+		{reaction("-1"), "Ev03 helpful_reaction false\n"},
+		{reaction("eyes"), ""},
+	} {
+		code, stdout, stderr := runReplay(context.Background(), flagArgs("score", values, tt.override))
+		if code != exitOK || stdout != tt.stdout || stderr != "" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+	}
+	data, err := os.ReadFile(scores)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"run_id":"Ev03","name":"answer_resolved","evidence":"slack_action/C00000001/1797811200.000100/1797811860.000200","value":"true","at":"2026-12-21T00:11:00.0002Z"}
+{"run_id":"Ev03","name":"helpful_reaction","evidence":"slack/Ev0REACT","value":"false","at":"2026-12-21T00:12:00.0003Z"}
+`
+	if string(data) != want {
+		t.Errorf("scores = %s", data)
+	}
+
+	noPosts, noBot, badPosts := reaction("+1"), reaction("+1"), reaction("+1")
+	noPosts["--posts"], noBot["--bot-user"], badPosts["--posts"] = "", "", writeFile(t, `[{"user":"U1"}]`)
+	for name, override := range map[string]map[string]string{
+		"no_event":      {"--event": ""},
+		"missing_event": {"--event": "testdata/none.json"},
+		"other_event":   {"--event": "testdata/event.json"},
+		"no_posts":      noPosts,
+		"no_bot_user":   noBot,
+		"bad_posts":     badPosts,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "scores.jsonl")
+			override["--scores"] = path
+			code, stdout, stderr := runReplay(context.Background(), flagArgs("score", values, override))
+			if code != exitUsage || stdout != "" || stderr == "" {
+				t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			assertNoFile(t, path)
+		})
+	}
+
+	code, stdout, stderr := runReplay(context.Background(), flagArgs("score", values, map[string]string{"--scores": t.TempDir()}))
+	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "판정 저장") {
+		t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+}
+
+// flagArgs는 name 명령의 인자를 만든다. 값이 빈 문자열이면 그 인자를 뺀다.
+func flagArgs(name string, values, override map[string]string) []string {
+	merged := maps.Clone(values)
+	maps.Copy(merged, override)
+	args := []string{name}
+	for k, v := range merged {
+		if v != "" {
+			args = append(args, k, v)
+		}
+	}
+	return args
 }

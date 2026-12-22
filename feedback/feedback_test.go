@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +149,36 @@ func TestScoreCheck(t *testing.T) {
 	}
 	if err := label("Ev08", "clarify").Check(byID(t, runs, "Ev08")); err == nil {
 		t.Error("분기가 없는 실행에 붙음")
+	}
+}
+
+func TestScoreNames(t *testing.T) {
+	runs := fixture(t)
+	// 실행마다 붙일 수 있는 이름. Ev03 사람의 호출에 답함, Ev05 확인한 것 없음, Ev04 되물음, Ev06 끼어듦, Ev08 무시함.
+	for id, want := range map[string][]string{
+		"Ev03": {Helpful, Resolved},
+		"Ev05": {Helpful, Resolved},
+		"Ev04": nil,
+		"Ev06": {Helpful, ShouldNotRun},
+		"Ev08": nil,
+	} {
+		run := byID(t, runs, id)
+		for _, name := range []string{Helpful, Resolved, ShouldNotRun} {
+			for _, value := range []string{"true", "false"} {
+				s := label(id, value)
+				s.Name = name
+				if err := s.Check(run); (err == nil) != slices.Contains(want, name) {
+					t.Errorf("%s %s=%s: err = %v", id, name, value, err)
+				}
+			}
+			for _, value := range []string{"", "True", "1", "wiki_lookup"} {
+				s := label(id, value)
+				s.Name = name
+				if err := s.Check(run); err == nil {
+					t.Errorf("%s %s=%q: 통과함", id, name, value)
+				}
+			}
+		}
 	}
 }
 

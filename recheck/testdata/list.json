@@ -1,0 +1,423 @@
+{
+  "key": "recheck/C00000001/2026-12-21",
+  "channel": "C00000001",
+  "text": "아침 재채점 5건",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "아침 재채점"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "2026-12-18부터 2026-12-21 전까지의 답과 끼어들기 5건",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "1. 12-18 09:05 · 답 · 규칙 issue-ref · <https://example.slack.com/archives/C00000001/p1700000002000100?thread_ts=1700000002.000100&amp;cid=C00000001|메시지 열기>",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "action_id": "wb_helpful_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "도움됨"
+          },
+          "value": "Ev02"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_helpful_no",
+          "text": {
+            "type": "plain_text",
+            "text": "도움 안 됨"
+          },
+          "value": "Ev02"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "답으로 채택"
+          },
+          "value": "Ev02"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_no",
+          "text": {
+            "type": "plain_text",
+            "text": "채택 안 함"
+          },
+          "value": "Ev02"
+        },
+        {
+          "type": "static_select",
+          "action_id": "wb_route",
+          "placeholder": {
+            "type": "plain_text",
+            "text": "맞는 분기"
+          },
+          "options": [
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "이슈 조회"
+              },
+              "value": "Ev02|issue_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "위키 조회"
+              },
+              "value": "Ev02|wiki_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "코드 조회"
+              },
+              "value": "Ev02|code_agent"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "되묻기"
+              },
+              "value": "Ev02|clarify"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "2. 12-18 10:00 · 답 · 분류 모델",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "action_id": "wb_helpful_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "도움됨"
+          },
+          "value": "Ev03"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_helpful_no",
+          "text": {
+            "type": "plain_text",
+            "text": "도움 안 됨"
+          },
+          "value": "Ev03"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "답으로 채택"
+          },
+          "value": "Ev03"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_no",
+          "text": {
+            "type": "plain_text",
+            "text": "채택 안 함"
+          },
+          "value": "Ev03"
+        },
+        {
+          "type": "static_select",
+          "action_id": "wb_route",
+          "placeholder": {
+            "type": "plain_text",
+            "text": "맞는 분기"
+          },
+          "options": [
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "이슈 조회"
+              },
+              "value": "Ev03|issue_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "위키 조회"
+              },
+              "value": "Ev03|wiki_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "코드 조회"
+              },
+              "value": "Ev03|code_agent"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "되묻기"
+              },
+              "value": "Ev03|clarify"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "3. 12-18 11:00 · 답 · 분류 모델",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "static_select",
+          "action_id": "wb_route",
+          "placeholder": {
+            "type": "plain_text",
+            "text": "맞는 분기"
+          },
+          "options": [
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "이슈 조회"
+              },
+              "value": "Ev04|issue_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "위키 조회"
+              },
+              "value": "Ev04|wiki_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "코드 조회"
+              },
+              "value": "Ev04|code_agent"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "되묻기"
+              },
+              "value": "Ev04|clarify"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "4. 12-19 12:00 · 답 · 분류 모델",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "action_id": "wb_helpful_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "도움됨"
+          },
+          "value": "Ev05"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_helpful_no",
+          "text": {
+            "type": "plain_text",
+            "text": "도움 안 됨"
+          },
+          "value": "Ev05"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "답으로 채택"
+          },
+          "value": "Ev05"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_resolved_no",
+          "text": {
+            "type": "plain_text",
+            "text": "채택 안 함"
+          },
+          "value": "Ev05"
+        },
+        {
+          "type": "static_select",
+          "action_id": "wb_route",
+          "placeholder": {
+            "type": "plain_text",
+            "text": "맞는 분기"
+          },
+          "options": [
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "이슈 조회"
+              },
+              "value": "Ev05|issue_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "위키 조회"
+              },
+              "value": "Ev05|wiki_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "코드 조회"
+              },
+              "value": "Ev05|code_agent"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "되묻기"
+              },
+              "value": "Ev05|clarify"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "5. 12-20 13:00 · 끼어들기 · 규칙 issue-ref",
+        "verbatim": true
+      }
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "action_id": "wb_helpful_yes",
+          "text": {
+            "type": "plain_text",
+            "text": "도움됨"
+          },
+          "value": "Ev06"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_helpful_no",
+          "text": {
+            "type": "plain_text",
+            "text": "도움 안 됨"
+          },
+          "value": "Ev06"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_interject_ok",
+          "text": {
+            "type": "plain_text",
+            "text": "끼어들어도 됨"
+          },
+          "value": "Ev06"
+        },
+        {
+          "type": "button",
+          "action_id": "wb_interject_bad",
+          "text": {
+            "type": "plain_text",
+            "text": "끼지 말았어야 함"
+          },
+          "value": "Ev06"
+        },
+        {
+          "type": "static_select",
+          "action_id": "wb_route",
+          "placeholder": {
+            "type": "plain_text",
+            "text": "맞는 분기"
+          },
+          "options": [
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "이슈 조회"
+              },
+              "value": "Ev06|issue_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "위키 조회"
+              },
+              "value": "Ev06|wiki_lookup"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "코드 조회"
+              },
+              "value": "Ev06|code_agent"
+            },
+            {
+              "text": {
+                "type": "plain_text",
+                "text": "되묻기"
+              },
+              "value": "Ev06|clarify"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "listed": 5,
+  "omitted": 0
+}
