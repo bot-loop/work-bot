@@ -1,4 +1,4 @@
-// Command workbot은 고정 이벤트 파일로 업무 봇의 실행 한 번을 재현한다.
+// Command workbot은 고정 이벤트 파일로 업무 봇의 실행 한 번을 재현하고 실행에 판정을 붙인다.
 package main
 
 import (
@@ -8,7 +8,9 @@ import (
 	"os"
 )
 
-const usage = "사용법: workbot replay --event 파일 --thread 파일 [--lookup 파일] --bot-version 판 --data-scope 범위 [--out 폴더]"
+const usage = `사용법:
+  workbot replay --event 파일 --thread 파일 [--lookup 파일] [--classifier 파일] --bot-version 판 --data-scope 범위 [--out 폴더]
+  workbot label --runs 파일 --scores 파일 --run 실행id --route 분기 --evidence 출처/식별자`
 
 // 종료 코드.
 const (
@@ -23,9 +25,14 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "replay" {
-		_, _ = fmt.Fprintln(stderr, usage)
-		return exitUsage
+	if len(args) > 0 {
+		switch args[0] {
+		case "replay":
+			return replay(ctx, args[1:], stdout, stderr)
+		case "label":
+			return label(args[1:], stdout, stderr)
+		}
 	}
-	return replay(ctx, args[1:], stdout, stderr)
+	_, _ = fmt.Fprintln(stderr, usage)
+	return exitUsage
 }

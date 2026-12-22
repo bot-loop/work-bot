@@ -15,8 +15,9 @@ const (
 )
 
 const (
-	askOneIssue = "이슈는 한 번에 하나씩 확인합니다. 하나만 적어 다시 불러 주세요."
-	askDefault  = "무엇을 확인할까요? 이슈는 소유자/저장소#번호, 문서는 찾는 주제를 적어 주세요."
+	askOneIssue  = "이슈는 한 번에 하나씩 확인합니다. 하나만 적어 다시 불러 주세요."
+	askIssueRepo = "어느 저장소의 이슈인가요? 소유자/저장소#번호 형식으로 다시 불러 주세요."
+	askDefault   = "무엇을 확인할까요? 이슈는 소유자/저장소#번호, 문서는 찾는 주제를 적어 주세요."
 )
 
 // Decision은 메시지 하나의 분기 결과다.
@@ -27,6 +28,9 @@ type Decision struct {
 	Handler     Handler           `json:"handler,omitempty"` // Ignore면 비어 있음
 	Args        map[string]string `json:"args,omitempty"`
 	Ask         string            `json:"ask,omitempty"` // Handler가 clarify일 때만
+
+	Guess      *Guess `json:"guess,omitempty"`       // 분류 모델의 결과를 썼을 때만
+	ConfigHash string `json:"config_hash,omitempty"` // Guess를 적용한 분류 설정
 }
 
 // ThreadReader는 threadTS 스레드에서 afterTS 뒤에 올라온 메시지를 모두 돌려준다. 일부만 읽었으면 오류를 낸다.
