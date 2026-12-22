@@ -14,6 +14,7 @@ import (
 
 	"github.com/bot-loop/work-bot/feedback"
 	"github.com/bot-loop/work-bot/recheck"
+	"github.com/bot-loop/work-bot/report"
 )
 
 // parseFlags는 인자를 읽고 required의 이름에 값이 있는지 본다.
@@ -65,8 +66,8 @@ func failTo(stderr io.Writer) func(int, error) int {
 	}
 }
 
-// createJSON은 v를 새 파일에 쓴다. 파일이 이미 있으면 그대로 두고 오류를 낸다.
-func createJSON(path string, v any) (err error) {
+// createJSON은 v를 새 파일에 쓴다.
+func createJSON(path string, v any) error {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -74,6 +75,11 @@ func createJSON(path string, v any) (err error) {
 	if err := enc.Encode(v); err != nil {
 		return err
 	}
+	return createFile(path, buf.Bytes())
+}
+
+// createFile은 data를 새 파일에 쓴다. 파일이 이미 있으면 그대로 두고 오류를 낸다.
+func createFile(path string, data []byte) (err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -82,7 +88,7 @@ func createJSON(path string, v any) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	_, err = f.Write(buf.Bytes())
+	_, err = f.Write(data)
 	return err
 }
 
@@ -214,5 +220,54 @@ func label(args []string, stdout, stderr io.Writer) int {
 		return fail(exitRecord, fmt.Errorf("판정 저장: %w", err))
 	}
 	_, _ = fmt.Fprintln(stdout, runs[i].Route, "->", score.Value)
+	return exitOK
+}
+
+// weeklyReport는 한 주의 보고 파일을 만든다.
+func weeklyReport(args []string, stdout, stderr io.Writer) int {
+	fail := failTo(stderr)
+
+	var runsPath, scoresPath, weekName, asOfText, out string
+	flags := flag.NewFlagSet("report", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&runsPath, "runs", "", "실행 기록 JSON Lines 파일")
+	flags.StringVar(&scoresPath, "scores", "", "판정 파일")
+	flags.StringVar(&weekName, "week", "", "보고할 ISO 주(KST). 예: 2026-W51")
+	flags.StringVar(&asOfText, "as-of", "", "판정 마감 시각(RFC 3339). 기본은 지금")
+	flags.StringVar(&out, "out", "docs/reports", "보고를 쓸 폴더")
+	if err := parseFlags(flags, args, "runs", "scores", "week", "out"); err != nil {
+		return fail(exitUsage, err)
+	}
+
+	week, err := report.ParseWeek(weekName)
+	if err != nil {
+		return fail(exitUsage, fmt.Errorf("--week: %w", err))
+	}
+	asOf := time.Now()
+	if asOfText != "" {
+		if asOf, err = time.Parse(time.RFC3339, asOfText); err != nil {
+			return fail(exitUsage, fmt.Errorf("--as-of: %w", err))
+		}
+	}
+	runs, err := readRuns(runsPath)
+	if err != nil {
+		return fail(exitUsage, fmt.Errorf("--runs: %w", err))
+	}
+	data, err := os.ReadFile(scoresPath)
+	if err != nil {
+		return fail(exitUsage, fmt.Errorf("--scores: %w", err))
+	}
+	scores, err := feedback.ReadScores(bytes.NewReader(data))
+	if err != nil {
+		return fail(exitUsage, fmt.Errorf("--scores: %w", err))
+	}
+	rep, err := report.Build(week, asOf, runs, scores)
+	if err != nil {
+		return fail(exitUsage, fmt.Errorf("주간 보고: %w", err))
+	}
+	if err := createFile(filepath.Join(out, week.Name+".md"), []byte(rep.Markdown())); err != nil {
+		return fail(exitRecord, fmt.Errorf("보고 저장: %w", err))
+	}
+	_, _ = fmt.Fprintf(stdout, "%s 실행 %d건\n", week.Name, rep.Runs)
 	return exitOK
 }

@@ -196,6 +196,7 @@ func TestFeedbackFlow(t *testing.T) {
 
 	t.Run("recheck", testRecheck)
 	t.Run("score", testScore)
+	t.Run("report", testReport)
 }
 
 func testRecheck(t *testing.T) {
@@ -318,6 +319,76 @@ func testScore(t *testing.T) {
 	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "판정 저장") {
 		t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
 	}
+}
+
+func testReport(t *testing.T) {
+	abs := func(path string) string {
+		path, err := filepath.Abs(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	values := map[string]string{
+		"--runs": abs("../../feedback/testdata/runs.jsonl"), "--scores": abs("../../report/testdata/scores.jsonl"),
+		"--week": "2026-W51", "--as-of": "2026-12-22T10:00:00+09:00", "--out": out,
+	}
+	code, stdout, stderr := runReplay(context.Background(), flagArgs("report", values, nil))
+	if code != exitOK || stdout != "2026-W51 실행 10건\n" || stderr != "" {
+		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+	want, err := os.ReadFile("../../report/testdata/2026-W51.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(out, "2026-W51.md")
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("보고 = %s, err = %v", got, err)
+	}
+
+	// 이미 낸 보고는 마감을 바꿔도 덮어쓰지 않는다.
+	code, stdout, stderr = runReplay(context.Background(), flagArgs("report", values, map[string]string{"--as-of": "2026-12-26T00:00:00+09:00"}))
+	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "보고 저장") {
+		t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, want) {
+		t.Errorf("보고가 바뀜: %s, err = %v", again, err)
+	}
+
+	for name, override := range map[string]map[string]string{
+		"no_scores":      {"--scores": ""},
+		"missing_scores": {"--scores": "testdata/none.jsonl"},
+		"bad_scores":     {"--scores": writeFile(t, "{\n")},
+		"bad_runs":       {"--runs": writeFile(t, "{\n")},
+		"no_week":        {"--week": ""},
+		"bad_week":       {"--week": "2025-W53"},
+		"bad_as_of":      {"--as-of": "2026-12-22"},
+		"early_as_of":    {"--as-of": "2026-12-20T23:59:59+09:00"},
+		"unfinished":     {"--week": "9998-W01", "--as-of": ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "out")
+			override["--out"] = dir
+			code, stdout, stderr := runReplay(context.Background(), flagArgs("report", values, override))
+			if code != exitUsage || stdout != "" || stderr == "" {
+				t.Errorf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			assertNoFile(t, dir)
+		})
+	}
+
+	// 마감의 기본값은 지금이고 폴더의 기본값은 docs/reports다.
+	t.Run("defaults", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		code, stdout, stderr := runReplay(context.Background(), flagArgs("report", values, map[string]string{"--as-of": "", "--out": ""}))
+		if code != exitOK || stdout != "2026-W51 실행 10건\n" || stderr != "" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		if _, err := os.Stat(filepath.Join("docs", "reports", "2026-W51.md")); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // flagArgs는 name 명령의 인자를 만든다. 값이 빈 문자열이면 그 인자를 뺀다.
