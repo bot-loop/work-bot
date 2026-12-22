@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,8 @@ import (
 
 	"github.com/bot-loop/work-bot/bot"
 	"github.com/bot-loop/work-bot/card"
+	"github.com/bot-loop/work-bot/classify"
+	"github.com/bot-loop/work-bot/model"
 	"github.com/bot-loop/work-bot/route"
 	"github.com/bot-loop/work-bot/runrecord"
 	"github.com/bot-loop/work-bot/slackevent"
@@ -24,6 +25,7 @@ const trigger = "human"
 
 type options struct {
 	event, thread, lookup string
+	classifier            string
 	botVersion, dataScope string
 	out                   string
 }
@@ -79,7 +81,7 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	res, handleErr := in.bot.Handle(ctx, in.event)
-	for _, err := range []error{handleErr, res.LookupErr} {
+	for _, err := range []error{handleErr, res.LookupErr, res.ClassifyErr} {
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 		}
@@ -90,6 +92,7 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		DataScope:  o.dataScope,
 		TaskKey:    fmt.Sprintf("slack/%s/%s", in.event.Channel, in.event.ThreadTS),
 		Result:     res,
+		Internal:   in.bot.Models.Internal,
 	})
 	if err != nil {
 		return fail(exitRecord, fmt.Errorf("기록 검사: %w", err))
@@ -127,24 +130,11 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&o.event, "event", "", "Slack event_callback 본문 파일")
 	flags.StringVar(&o.thread, "thread", "", "conversations.replies 응답 파일")
 	flags.StringVar(&o.lookup, "lookup", "", "조회 결과 파일")
+	flags.StringVar(&o.classifier, "classifier", "", "고정 분류 응답 파일")
 	flags.StringVar(&o.botVersion, "bot-version", "", "기록에 넣을 봇 버전")
 	flags.StringVar(&o.dataScope, "data-scope", "", "기록에 넣을 데이터 범위")
 	flags.StringVar(&o.out, "out", "out", "카드와 기록을 쓸 폴더")
-	if err := flags.Parse(args); err != nil {
-		return o, err
-	}
-	if flags.NArg() > 0 {
-		return o, fmt.Errorf("남는 인자: %q", flags.Args())
-	}
-	for _, f := range []struct{ name, value string }{
-		{"event", o.event}, {"thread", o.thread}, {"bot-version", o.botVersion},
-		{"data-scope", o.dataScope}, {"out", o.out},
-	} {
-		if f.value == "" {
-			return o, fmt.Errorf("--%s가 필요함\n%s", f.name, usage)
-		}
-	}
-	return o, nil
+	return o, parseFlags(flags, args, "event", "thread", "bot-version", "data-scope", "out")
 }
 
 func readInput(o options) (input, error) {
@@ -168,7 +158,31 @@ func readInput(o options) (input, error) {
 	if err != nil {
 		return input{}, err
 	}
-	return input{event: ev, bot: &bot.Bot{Rules: rules, Threads: thread, Lookups: lookups}}, nil
+	b := &bot.Bot{Rules: rules, Threads: thread, Lookups: lookups}
+	if o.classifier != "" {
+		if err := addClassifier(b, o); err != nil {
+			return input{}, fmt.Errorf("--classifier: %w", err)
+		}
+	}
+	return input{event: ev, bot: b}, nil
+}
+
+func addClassifier(b *bot.Bot, o options) error {
+	completer, err := readClassifier(o.classifier)
+	if err != nil {
+		return err
+	}
+	classes, err := route.DefaultClasses()
+	if err != nil {
+		return err
+	}
+	classifier, err := classify.New(completer, classes)
+	if err != nil {
+		return err
+	}
+	// 사내 제공자 목록은 받지 않는다. customer 데이터에서는 모든 모델을 거부한다.
+	b.Classifier, b.Classes, b.Models = classifier, classes, model.Scope{DataScope: o.dataScope}
+	return nil
 }
 
 func readThread(path string) (fileThread, error) {
@@ -198,18 +212,9 @@ func readLookups(path string) (map[route.Handler]bot.Lookup, error) {
 	if path == "" {
 		return nil, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
 	var file map[route.Handler]fileLookup
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&file); err != nil {
+	if err := decodeFile(path, &file); err != nil {
 		return nil, err
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("값이 더 있음")
 	}
 	lookups := map[route.Handler]bot.Lookup{}
 	for handler, l := range file {

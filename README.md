@@ -12,6 +12,8 @@
 
 - ack, `event_id` 중복 제거, 읽기 전용 도구 등록부, 끼어들기 상한은 `bot-runtime`으로 옮겼다
 - 부른 뒤에 다른 사람이 답한 스레드는 무시한다. 나머지는 `route/rules.yaml`로 이슈 조회, 위키 조회, 되묻기 중 하나를 고른다
+- 규칙에 맞지 않은 글은 분류 모델이 분기와 확신을 낸다. 확신이 `route/classes.yaml`의 문턱 미만이면 되묻는다. 모델 오류와 데이터 범위 거부는 `undecidable`로 남긴다
+- 사람이 고른 맞는 분기를 Score로 남기고 확신 구간별 정확도를 센다. 판정이 있는 실행만 분모다
 - `bot/`은 분기, 조회, 답 카드 구성을 잇는다. 조회 오류는 `undecidable`, 결과 없음은 `success`로 남기고 카드의 「못 한 것」에 서로 다른 문장을 적는다
 - `runrecord/`는 실행 한 번을 `record.Span`으로 만든다(아래 「실행 기록」)
 - 분기는 규칙 → 소형 분류 모델 → 지식 모델·코딩 에이전트 순서로 한다. 신뢰도가 임계값 미만이면 되묻는다
@@ -33,10 +35,13 @@
 | 경로 | 내용 | 상태 |
 |---|---|---|
 | `.github/workflows/ci.yml` | 이 저장소 CI | 있음 |
-| `cmd/workbot/` | 고정 이벤트 재현(`replay`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
+| `cmd/workbot/` | 고정 이벤트 재현(`replay`), 분기 판정(`label`). 수신 서버는 `bot-runtime`으로 옮김 | 있음 |
 | `inbound/` | 이벤트 수신, ack, 중복 제거 | `bot-runtime`으로 옮김 |
 | `slackevent/` | `app_mention` 이벤트 읽기 | 있음 |
-| `route/` | 답한 스레드 무시와 규칙 분기. 분류 모델은 이슈 #9 | 있음 |
+| `route/` | 답한 스레드 무시와 규칙 분기, 분류 설정과 문턱 | 있음 |
+| `model/` | 모델 신원, 호출 기록, 데이터 범위 검사 | 있음 |
+| `classify/` | 분류 요청 구성과 응답 검사. 제공자 연결은 bot-loop/bot-runtime#25 | 있음 |
+| `feedback/` | 실행 기록 읽기, 판정(Score) 저장, 비율 계산 | 있음 |
 | `tools/` | 읽기 전용 도구 등록부 | `bot-runtime`으로 옮김 |
 | `card/` | 답 카드 구성. 출력 검사는 `bot-runtime` 게시기(bot-loop/bot-runtime#28) | 있음 |
 | `bot/` | 메시지 하나의 분기, 조회, 답 카드 구성 | 있음 |
@@ -81,6 +86,28 @@ go run ./cmd/workbot replay --event cmd/workbot/testdata/event.json \
 - `out/card.json`: 게시기에 넘길 카드. `out/spans.jsonl`: 실행마다 한 줄
 - 종료 코드: 0 성공(무시, `undecidable` 포함), 1 실행 실패, 2 인자·입력 파일 오류, 3 기록 검사·저장 실패
 
+규칙에 맞지 않은 글은 고정 분류 응답 파일(`--classifier`)로 재현한다. 모델은 부르지 않는다.
+
+```sh
+go run ./cmd/workbot replay --event cmd/workbot/testdata/event_unmatched.json \
+  --thread cmd/workbot/testdata/thread_open.json --classifier cmd/workbot/testdata/classifier_low.json \
+  --bot-version 0.2.0 --data-scope internal --out out
+```
+
+- stdout: `success default-low-confidence clarify`
+- 파일 형식: `{"provider", "name", "response": {"text", "model", "input_tokens", "output_tokens"}}` 또는 `{"provider", "name", "error"}`
+- `--data-scope customer`는 사내 제공자 목록이 없어 모델을 부르지 않는다
+- 테스트 자료의 id, 글, 모델 이름, 분류 응답은 모두 합성값이다. 실제 제공자 응답을 녹화한 것이 아니다
+
+분기가 틀렸으면 맞는 분기를 붙인다. `--runs`는 bot-record `record.Run`을 한 줄에 하나씩 적은 파일이고 `bot.event_id`, `bot.channel_id`, `bot.thread_id`가 있어야 한다.
+
+```sh
+go run ./cmd/workbot label --runs feedback/testdata/runs.jsonl --scores out/scores.jsonl \
+  --run Ev04 --route issue_lookup --evidence manual/check
+```
+
+- stdout: `wiki_lookup -> issue_lookup`
+
 ## 실행 기록
 
 | 속성 | 채우는 곳 | 값 |
@@ -88,6 +115,10 @@ go run ./cmd/workbot replay --event cmd/workbot/testdata/event.json \
 | `bot.rule_id`, `bot.rule_version` | `runrecord.Attrs` | 분기 규칙 id와 규칙 파일 판 |
 | `bot.work_bot.card_kind` | `runrecord.Attrs` | `answer`, `unconfirmed`, `clarify`, `none` |
 | `bot.verified`, `bot.unverified` | `runrecord.Attrs` | 카드가 있을 때의 두 개수 |
+| `bot.work_bot.route` | `runrecord.Attrs` | 봇이 고른 분기. 모델을 썼으면 모델이 고른 분기. 무시한 실행에는 없음 |
+| `bot.confidence`, `bot.config_hash` | `runrecord.Attrs` | 모델의 확신과 분류 설정 판. 모델을 쓴 실행에만 |
+| `bot.work_bot.refusal` | `runrecord.Attrs` | 모델을 부르지 않은 이유(`data_scope`) |
+| `gen_ai.*` | `runrecord.Steps` | 모델 호출마다 단계 하나. `spans.jsonl`에는 남지 않음 |
 | `bot.id`, `bot.task_key`, `bot.execution_status` 등 필수 6개 | `runrecord.Span` | `work-bot`, `slack/<방>/<thread_ts>`, 실행 상태 |
 
 - 런타임 안에서는 `Attrs`만 넘기고 필수 속성과 방·스레드·이벤트·요청자 속성은 런타임이 채운다
@@ -113,4 +144,9 @@ go test -race ./...
 - 못 함: 실제 스레드 조회(`conversations.replies`). `ThreadReader`는 테스트용 가짜 구현만 있음
 - 못 함: 확인한 직후부터 게시 전까지 달린 답은 거르지 못함
 - 못 함: 규칙이 실제 질문을 맞게 나누는 비율. 이슈 #14에서 측정
+- `model/`, `classify/`, `feedback/`: 고정 응답과 합성 실행 기록으로 `go test -race ./...`, `workbot replay --classifier`, `workbot label` 실행 확인
+- 못 함: 실제 분류 모델의 응답, 지연, 비용. 제공자와 모델은 bot-loop/bot-runtime#25 뒤에 사람이 정함
+- 못 함: 모델이 적은 확신이 실제 정답률과 맞는지. 문턱 0.8은 측정값이 아님
+- 못 함: 분류 응답의 `evidence`가 글에 실제로 있는 말인지. 확인하지 않음
+- 못 함: 워커 프로세스에 모델 키 말고 다른 토큰이 없는지. bot-runtime과 bot-deploy의 설정에 달림
 - 폴더 표의 `계획` 항목은 코드가 없어 검증을 돌리지 못함

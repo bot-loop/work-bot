@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/bot-loop/work-bot/card"
+	"github.com/bot-loop/work-bot/model"
 	"github.com/bot-loop/work-bot/route"
 	"github.com/bot-loop/work-bot/slackevent"
 )
@@ -18,6 +19,20 @@ var ErrNotFound = errors.New("조회 결과 없음")
 type Lookup interface {
 	Look(ctx context.Context, args map[string]string) (card.Draft, error)
 }
+
+// Classifier는 규칙에 맞지 않은 글의 분기와 확신을 낸다.
+type Classifier interface {
+	Model() model.Ref
+	Classify(ctx context.Context, text string) (route.Guess, model.Call, error)
+}
+
+// RefusedError는 처리기를 실행하지 않고 거부했다는 뜻이다. Code는 기록에 남는다.
+type RefusedError struct{ Code string }
+
+func (e RefusedError) Error() string { return "실행 거부: " + e.Code }
+
+// RefusedScope는 데이터 범위 때문에 거부한 코드다.
+const RefusedScope = "data_scope"
 
 // 실행 상태. bot-record의 bot.execution_status 값이다.
 const (
@@ -32,6 +47,10 @@ type Bot struct {
 	Rules   *route.Rules
 	Threads route.ThreadReader
 	Lookups map[route.Handler]Lookup
+
+	Classifier Classifier     // nil이면 규칙에 맞지 않은 글을 바로 되묻는다
+	Classes    *route.Classes // Classifier가 있으면 필요
+	Models     model.Scope    // 모델을 부르기 전에 확인. 빈 값은 모든 모델을 거부
 }
 
 // Result는 실행 한 번의 결과다.
@@ -40,6 +59,10 @@ type Result struct {
 	Card      *card.Card // 무시했거나 실패했으면 nil
 	Status    string
 	LookupErr error // 카드에는 넣지 않은 조회 오류
+
+	ClassifyErr error        // 카드에는 넣지 않은 분류 오류
+	Refusal     string       // 모델을 부르지 않은 이유. 소문자 snake_case
+	Calls       []model.Call // 부른 모델
 }
 
 // 조회 결과를 말할 때 쓰는 처리기 이름.
@@ -58,6 +81,14 @@ func (b *Bot) Handle(ctx context.Context, ev slackevent.Event) (Result, error) {
 	if d.Ignore {
 		res.Status = Success
 		return res, nil
+	}
+	if b.Classifier != nil && d.RuleID == route.RuleDefault && ev.Text != "" {
+		res, err = b.classify(ctx, res, ev.Text)
+		// 분류하지 못하면 여기서 끝난다. 분류한 결정은 RuleID가 바뀐다.
+		if err != nil || res.Decision.RuleID == route.RuleDefault {
+			return res, err
+		}
+		d = res.Decision
 	}
 	if d.Handler == route.Clarify {
 		c, err := card.Clarify(d.Ask)
@@ -86,6 +117,44 @@ func (b *Bot) Handle(ctx context.Context, ev slackevent.Event) (Result, error) {
 	}
 	c, err := card.Build(draft)
 	return answered(ctx, res, Success, c, err)
+}
+
+// classify는 분류 모델의 결과를 res.Decision에 적용한다.
+// 모델을 부르지 않았거나 결과를 쓸 수 없으면 결정을 그대로 두고 기본 물음 카드를 undecidable로 끝낸다.
+func (b *Bot) classify(ctx context.Context, res Result, text string) (Result, error) {
+	if b.Classes == nil {
+		return failed(ctx, res, errors.New("분류 설정이 없음"))
+	}
+	// 분류 실패를 success로 적지 않는다. 되묻기 카드가 나가도 모델 장애가 기록에 남아야 한다.
+	undecided := func() (Result, error) {
+		c, err := card.Clarify(res.Decision.Ask)
+		return answered(ctx, res, Undecidable, c, err)
+	}
+
+	if err := b.Models.Allow(b.Classifier.Model()); err != nil {
+		if errors.Is(err, model.ErrScope) {
+			res.Refusal = RefusedScope
+		} else {
+			res.ClassifyErr = err
+		}
+		return undecided()
+	}
+	guess, call, classifyErr := b.Classifier.Classify(ctx, text)
+	res.Calls = append(res.Calls, call)
+	if err := ctx.Err(); err != nil {
+		return failed(ctx, res, errors.Join(err, classifyErr))
+	}
+	if classifyErr != nil {
+		res.ClassifyErr = classifyErr
+		return undecided()
+	}
+	d, err := b.Classes.Apply(res.Decision, guess, text)
+	if err != nil {
+		res.ClassifyErr = err
+		return undecided()
+	}
+	res.Decision = d
+	return res, nil
 }
 
 func unconfirmed(line string) (card.Card, error) {

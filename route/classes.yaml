@@ -1,0 +1,13 @@
+# 규칙에 맞지 않은 글을 분류 모델이 고를 분기. 확신이 threshold 이상이면 그 분기로 보내고 미만이면 되묻는다.
+# threshold는 측정 전 임시값이다. 확신 구간별 정확도를 보고 사람이 PR로 바꾼다.
+version: 1
+classes:
+  - handler: issue_lookup
+    threshold: 0.8
+    describe: '특정 이슈나 PR 하나의 상태, 담당, 내용을 묻는다.'
+  - handler: wiki_lookup
+    threshold: 0.8
+    describe: '정한 규칙, 절차, 조사 결과처럼 문서에 적혀 있을 내용을 묻는다.'
+  - handler: clarify
+    threshold: 0.8
+    describe: '인사, 잡담, 변경 요청이거나 무엇을 묻는지 알 수 없다.'

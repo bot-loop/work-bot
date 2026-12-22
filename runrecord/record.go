@@ -11,9 +11,20 @@ import (
 	"github.com/bot-loop/bot-record/record"
 
 	"github.com/bot-loop/work-bot/bot"
+	"github.com/bot-loop/work-bot/model"
 )
 
-const botID = "work-bot"
+// BotID는 이 봇의 bot.id다.
+const BotID = "work-bot"
+
+// 이 봇이 정한 속성이다.
+const (
+	Route   = "bot.work_bot.route"   // 봇이 고른 분기. 무시한 실행에는 없음
+	Refusal = "bot.work_bot.refusal" // 모델을 부르지 않은 이유
+)
+
+// bot-record v0.1.1에는 상수가 없는 속성이다.
+const configHash = "bot.config_hash"
 
 // CardKind는 답 카드 종류다. 게시할 카드가 없는 실행은 none이다.
 const CardKind = "bot.work_bot.card_kind"
@@ -27,6 +38,7 @@ type Run struct {
 	DataScope  string
 	TaskKey    string
 	Result     bot.Result
+	Internal   []string // 사내 모델 제공자
 }
 
 // Attrs는 이 봇만 아는 속성이다. 런타임 안에서는 이것만 넘긴다.
@@ -38,6 +50,18 @@ func Attrs(r bot.Result) record.Span {
 	if r.Decision.RuleVersion != "" {
 		s[record.RuleVersion] = r.Decision.RuleVersion
 	}
+	if !r.Decision.Ignore && r.Decision.Handler != "" {
+		s[Route] = string(r.Decision.Handler)
+	}
+	if g := r.Decision.Guess; g != nil {
+		// 문턱 아래 구간의 정확도도 세야 하므로 되물은 실행도 모델이 고른 분기를 남긴다.
+		s[Route] = string(g.Handler)
+		s[record.Confidence] = g.Confidence
+		s[configHash] = r.Decision.ConfigHash
+	}
+	if r.Refusal != "" {
+		s[Refusal] = r.Refusal
+	}
 	if r.Card != nil {
 		s[CardKind] = string(r.Card.Kind)
 		s[record.Verified] = r.Card.Verified
@@ -46,10 +70,30 @@ func Attrs(r bot.Result) record.Span {
 	return s
 }
 
+// Steps는 부른 모델마다 단계 하나를 만든다. 실행 하나가 모델을 둘 부를 수 있어 모델 속성은 단계에 둔다.
+func Steps(r bot.Result) []record.Step {
+	var steps []record.Step
+	for _, c := range r.Calls {
+		attrs := record.Span{record.ProviderName: c.Ref.Provider, record.RequestModel: c.Ref.Name}
+		if c.ResponseModel != "" {
+			attrs[record.ResponseModel] = c.ResponseModel
+		}
+		// 0은 응답에서 값을 받지 못한 것이라 적지 않는다.
+		if c.InputTokens != 0 {
+			attrs[record.InputTokens] = c.InputTokens
+		}
+		if c.OutputTokens != 0 {
+			attrs[record.OutputTokens] = c.OutputTokens
+		}
+		steps = append(steps, record.Step{Name: c.Step, Start: c.Start, End: c.End, Attrs: attrs})
+	}
+	return steps
+}
+
 // Span은 필수 속성과 Attrs를 합쳐 검사한다. 하나라도 어긋나면 span 없이 오류를 돌려준다.
 func Span(r Run) (record.Span, error) {
 	s := Attrs(r.Result)
-	s[record.BotID] = botID
+	s[record.BotID] = BotID
 	for k, v := range map[string]string{
 		record.BotVersion:      r.BotVersion,
 		record.Trigger:         r.Trigger,
@@ -62,7 +106,13 @@ func Span(r Run) (record.Span, error) {
 		}
 	}
 
-	errs := []error{s.Validate(nil)} // 모델을 부르지 않아 외부 제공자 목록이 없다
+	errs := []error{s.Validate(nil)} // 모델 속성은 루트에 없다. 제공자는 아래에서 호출마다 본다
+	scope := model.Scope{DataScope: r.DataScope, Internal: r.Internal}
+	for _, c := range r.Result.Calls {
+		if err := scope.Allow(c.Ref); err != nil {
+			errs = append(errs, fmt.Errorf("%s 단계: %w", c.Step, err))
+		}
+	}
 	if r.Result.Status == bot.Success || r.Result.Status == bot.Undecidable {
 		for _, k := range []string{record.RuleID, record.RuleVersion} {
 			if _, ok := s[k]; !ok {

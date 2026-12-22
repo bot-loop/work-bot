@@ -1,0 +1,10 @@
+{
+  "provider": "example-provider",
+  "name": "example-small-model",
+  "response": {
+    "text": "{\"evidence\": \"배포는 누가 승인\", \"route\": \"wiki_lookup\", \"confidence\": 0.79}",
+    "model": "example-small-model",
+    "input_tokens": 210,
+    "output_tokens": 28
+  }
+}
