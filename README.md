@@ -208,6 +208,6 @@ go test -race ./...
 - 못 함: 분류 응답의 `evidence`가 글에 실제로 있는 말인지. 확인하지 않음
 - 못 함: 워커 프로세스에 모델 키 말고 다른 토큰이 없는지. bot-runtime과 bot-deploy의 설정에 달림
 - `wiki/`, `agent/`: 가짜 검색기와 가짜 실행기로 `go test -race ./...`, llm-wiki 5f191d5를 받은 `workbot replay --wiki`, `workbot replay --agent` 실행 확인
-- 못 함: 실제 샌드박스와 도구 프록시를 거친 에이전트 실행(bot-loop/bot-runtime#27, bot-loop/bot-guard#11, bot-loop/bot-guard#16)
+- 못 함: 실제 샌드박스와 도구 프록시를 거친 에이전트 실행(bot-loop/bot-runtime#27)
 - 못 함: 위키 검색 결과가 질문과 관련 있는지. 낱말 하나만 맞아도 결과가 나옴
 - 폴더 표의 `계획` 항목은 코드가 없어 검증을 돌리지 못함
