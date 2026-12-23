@@ -129,6 +129,15 @@ func TestBuildSnapshot(t *testing.T) {
 	if got.String() != string(want) {
 		t.Errorf("스냅샷과 다름:\n%s", got.String())
 	}
+
+	w, runs := window(t, kst(12, 21, 9, 0)), fixture(t)
+	unlinked := mustBuild(t, w, runs, nil)
+	for name, space := range map[string]string{"공백": " ", "전각 공백": "\u3000", "탭": "\t"} {
+		link := "https://example.slack.com/archives/C00000001/p1700000002" + space + "000100"
+		if msg := mustBuild(t, w, runs, map[string]string{"Ev02": link}); !reflect.DeepEqual(msg, unlinked) {
+			t.Errorf("%s: %q가 링크로 실림", name, link)
+		}
+	}
 }
 
 func TestBuildKeepsRoomsApart(t *testing.T) {
