@@ -92,6 +92,10 @@ func Build(d Draft) (Card, error) {
 	evidence := make(map[string]Evidence, len(d.Evidence))
 	for i, e := range d.Evidence {
 		e.Label = flatten(e.Label)
+		// id는 권한 확인에 쓰는 값이라 문자를 지워 바꾸지 않고 거부한다.
+		if strings.ContainsFunc(e.ID, isFormat) {
+			return Card{}, fmt.Errorf("evidence[%d]: id에 서식 문자가 있음: %q", i, e.ID)
+		}
 		if strings.TrimSpace(e.ID) == "" || e.Label == "" {
 			return Card{}, fmt.Errorf("evidence[%d]: id나 label이 비어 있음", i)
 		}
@@ -188,9 +192,15 @@ func Clarify(ask string) (Card, error) {
 	}, nil
 }
 
-// flatten은 제어 문자와 줄바꿈, 이어진 공백을 공백 하나로 바꾼다.
+// isFormat은 서식 문자(Cf)인지 본다. 방향 전환 문자처럼 화면의 순서를 바꾸거나 보이지 않는다.
+func isFormat(r rune) bool { return unicode.Is(unicode.Cf, r) }
+
+// flatten은 서식 문자를 지우고 제어 문자와 줄바꿈, 이어진 공백을 공백 하나로 바꾼다.
 func flatten(s string) string {
 	s = strings.Map(func(r rune) rune {
+		if isFormat(r) {
+			return -1
+		}
 		if unicode.IsControl(r) {
 			return ' '
 		}
@@ -227,7 +237,7 @@ func source(e Evidence) string {
 
 // linkURL은 링크에 넣을 주소를 돌려준다. 쓸 수 없으면 빈 문자열이다.
 func linkURL(raw string) string {
-	if strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+	if strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || isFormat(r) }) {
 		return ""
 	}
 	u, err := url.Parse(raw)

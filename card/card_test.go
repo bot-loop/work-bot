@@ -337,6 +337,9 @@ func TestBuildRejects(t *testing.T) {
 		"blank_evidence_id":  {Evidence: []Evidence{{ID: " ", Label: "이름"}}, Verified: claim},
 		"blank_label":        {Evidence: []Evidence{{ID: "e", Label: "\n"}}, Verified: claim},
 		"duplicate_evidence": {Evidence: []Evidence{ev, ev}, Verified: claim},
+		"format_evidence_id": {Evidence: []Evidence{{ID: "e\u202e", Label: "이름"}}, Unverified: []string{"없음"}},
+		"format_only_label":  {Evidence: []Evidence{{ID: "e", Label: "\u200b"}}, Verified: claim},
+		"format_only_claim":  {Evidence: []Evidence{ev}, Verified: []Claim{{Text: "\u202e", EvidenceIDs: []string{"e"}}}},
 	}
 	for name, d := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -352,4 +355,41 @@ func TestBuildRejects(t *testing.T) {
 			t.Errorf("Clarify = %+v, %v", c, err)
 		}
 	})
+}
+
+// 서식 문자는 지워 카드 JSON 어디에도 남기지 않는다.
+func TestCardsDropFormatCharacters(t *testing.T) {
+	// 방향 전환 U+202E, U+2066, 폭 없는 U+200B, 태그 U+E0041
+	const chars = "\u202e\u2066\u200b\U000e0041"
+	const text = "가" + chars + "나"
+	answer := build(t, Draft{
+		Evidence:   []Evidence{{ID: "e", Label: text, URL: "https://github.com/a/" + chars}},
+		Verified:   []Claim{{Text: text, EvidenceIDs: []string{"e"}}, {Text: text}},
+		Unverified: []string{text},
+	})
+	ask, err := Clarify(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []Card{answer, ask} {
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.ContainsAny(string(data), chars) {
+			t.Errorf("서식 문자가 남음: %+q", data)
+		}
+	}
+	for title, want := range map[string]string{
+		"확인한 것": "• 가나 [1]",
+		"못 한 것": "• 가나\n• 가나 (근거 없음)",
+		"근거":    "[1] 가나",
+	} {
+		if got := body(answer, title); got != want {
+			t.Errorf("%s = %q, want %q", title, got, want)
+		}
+	}
+	if got := body(ask, "질문 확인"); got != "가나" {
+		t.Errorf("질문 확인 = %q", got)
+	}
 }

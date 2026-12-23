@@ -53,7 +53,8 @@ type fileRule struct {
 	ID      string  `yaml:"id"`
 	Handler Handler `yaml:"handler"`
 	Pattern string  `yaml:"pattern"`
-	Ask     string  `yaml:"ask"`
+	// Ask는 빈 값이나 null로 적은 키도 있는 것으로 보려고 Node로 받는다.
+	Ask yaml.Node `yaml:"ask"`
 }
 
 // Default는 바이너리에 든 rules.yaml을 읽는다.
@@ -101,10 +102,17 @@ func Load(data []byte) (*Rules, error) {
 		default:
 			fail("모르는 handler %q", f.Handler)
 		}
-		if f.Handler == Clarify && strings.TrimSpace(f.Ask) == "" {
+		var ask string
+		hasAsk := f.Ask.Kind != 0
+		if hasAsk {
+			if err := f.Ask.Decode(&ask); err != nil {
+				fail("ask: %w", err)
+			}
+		}
+		if f.Handler == Clarify && strings.TrimSpace(ask) == "" {
 			fail("clarify에는 ask가 필요함")
 		}
-		if f.Handler != Clarify && f.Ask != "" {
+		if f.Handler != Clarify && hasAsk {
 			fail("ask는 clarify에만 씀")
 		}
 
@@ -122,7 +130,7 @@ func Load(data []byte) (*Rules, error) {
 				fail("issue_lookup의 pattern에는 repo와 number 그룹이 필요함")
 			}
 		}
-		out.rules = append(out.rules, rule{id: f.ID, handler: f.Handler, pattern: re, ask: f.Ask})
+		out.rules = append(out.rules, rule{id: f.ID, handler: f.Handler, pattern: re, ask: ask})
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
