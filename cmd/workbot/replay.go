@@ -27,6 +27,9 @@ const trigger = "human"
 // --wiki 체크아웃의 저장소. 근거 링크에 쓴다.
 const wikiRepo = "bot-loop/llm-wiki"
 
+// 테스트가 기록하는 시점의 파일 상태를 보려고 바꿔 끼운다.
+var appendSpan = runrecord.Append
+
 type options struct {
 	event, thread, lookup string
 	classifier, agent     string
@@ -110,7 +113,7 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return fail(exitRecord, fmt.Errorf("카드 저장: %w", err))
 		}
 	}
-	if err := runrecord.Append(filepath.Join(o.out, "spans.jsonl"), span); err != nil {
+	if err := appendSpan(filepath.Join(o.out, "spans.jsonl"), span); err != nil {
 		if res.Card != nil {
 			err = errors.Join(err, os.Remove(tmp))
 		}

@@ -54,6 +54,8 @@ func TestParseRejects(t *testing.T) {
 		{"bad_thread_ts", `"thread_ts": "1700000000.000100"`, `"thread_ts": "1700000000"`},
 		{"not_json", `{`, ``},
 		{"trailing_data", `"token": "synthetic-token",`, `}{`},
+		// 뒤의 type·필수값 검사를 모두 지나므로 해석 오류를 버리면 빈 글의 Event가 된다.
+		{"text_not_string", `"text": "<@U00000000> <https://github.com/a/b/pull/7|이 PR> 봐줘"`, `"text": 1`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

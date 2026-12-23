@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bot-loop/bot-record/record"
 	"github.com/bot-loop/work-bot/card"
+	"github.com/bot-loop/work-bot/runrecord"
 )
 
 // replayArgs는 기본 인자에 바꿀 값을 덮어쓴다. 값이 빈 문자열이면 그 인자를 뺀다.
@@ -117,6 +119,34 @@ func TestReplay(t *testing.T) {
 	assertNoFile(t, cardPath)
 	if got := spans(t, out); len(got) != 2 {
 		t.Fatalf("spans = %v", got)
+	}
+}
+
+// 기록하는 순간에 죽어도 기록 없는 card.json이 남지 않아야 한다.
+func TestReplaySavesCardAfterRecord(t *testing.T) {
+	out := t.TempDir()
+	cardPath := filepath.Join(out, "card.json")
+	var pending []byte
+	appendSpan = func(path string, s record.Span) error {
+		assertNoFile(t, cardPath)
+		var err error
+		if pending, err = os.ReadFile(cardPath + ".tmp"); err != nil {
+			t.Error(err)
+		}
+		return runrecord.Append(path, s)
+	}
+	t.Cleanup(func() { appendSpan = runrecord.Append })
+
+	code, stdout, stderr := runReplay(context.Background(), replayArgs(out, nil))
+	if code != exitOK {
+		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	}
+	saved, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(saved, pending) {
+		t.Errorf("card.json = %s, 기록 전 임시 파일 = %s", saved, pending)
 	}
 }
 
