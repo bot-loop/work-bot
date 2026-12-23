@@ -51,7 +51,10 @@ type Config struct {
 }
 
 // Wiki는 bot.Lookup을 구현한다.
-type Wiki struct{ c Config }
+type Wiki struct {
+	c       Config
+	timeout time.Duration // 검색 한 번의 시간 상한. 테스트에서만 줄임
+}
 
 // New는 설정과 체크아웃을 검사한다. 오류 문구에 경로를 넣지 않는다.
 func New(c Config) (*Wiki, error) {
@@ -63,7 +66,7 @@ func New(c Config) (*Wiki, error) {
 	case !revPattern.MatchString(c.Rev):
 		return nil, errors.New("위키 커밋은 소문자 16진수 40자")
 	}
-	w := &Wiki{c: c}
+	w := &Wiki{c: c, timeout: timeout}
 	return w, w.checkout()
 }
 
@@ -127,7 +130,7 @@ func query(text string) string {
 
 // search는 검색 스크립트를 실행한다. 표준 오류는 파이썬 예외에 경로가 들어 있어 읽지 않는다.
 func (w *Wiki) search(ctx context.Context, q string) ([]hit, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, w.timeout)
 	defer cancel()
 	// "--" 뒤는 모두 위치 인자라 글이 검색 옵션이 되지 않는다.
 	cmd := exec.CommandContext(ctx, w.c.Python, "-I", "-B", "-X", "utf8",
