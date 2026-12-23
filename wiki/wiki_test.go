@@ -154,6 +154,43 @@ func TestLook(t *testing.T) {
 	}
 }
 
+// 발췌의 위키 링크는 문서 이름만 남긴다. 링크가 아닌 대괄호와 백틱 안의 글은 그대로 둔다.
+func TestLookStripsLinkBrackets(t *testing.T) {
+	for name, tt := range map[string]struct{ snippet, want string }{
+		"links":           {"격리는 [[devloop 격리 실행]], [[devloop 코드 리뷰]]에 있다", "격리는 devloop 격리 실행, devloop 코드 리뷰에 있다"},
+		"alias":           {"[[devloop 격리 실행|격리 문서]] 참고", "devloop 격리 실행 참고"},
+		"section":         {"[[devloop 격리 실행#결과]] 참고", "devloop 격리 실행 참고"},
+		"cut_in_name":     {"기록은 [[실제 Git…", "기록은 실제 Git…"},
+		"cut_in_brackets": {"기록은 [[실제 GitHub 실행]…", "기록은 실제 GitHub 실행…"},
+		"cut_in_alias":    {"기록은 [[실제 GitHub 실행|실…", "기록은 실제 GitHub 실행…"},
+		"cut_after_open":  {"기록은 [[…", "기록은 …"},
+		"code_span":       {"`[[bin]]` 표는 [[레포 이름]] 참고", "`[[bin]]` 표는 레포 이름 참고"},
+		"shell_test":      {`if [[ -f go.mod ]]; then`, `if [[ -f go.mod ]]; then`},
+		"single_brackets": {"근거는 [52]와 [공식]…", "근거는 [52]와 [공식]…"},
+		"unclosed":        {"여는 표기 [[ 뒤에 설명…", "여는 표기 [[ 뒤에 설명…"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal([]hit{{Path: "wiki/a.md", Title: "a", Snippet: tt.snippet}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, _ := newWiki(t, fake{0, string(data)})
+			d, err := w.Look(context.Background(), map[string]string{"query": "질문"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := card.Build(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 블록의 순서는 「확인한 것」 제목, 그 본문이다.
+			if got, want := c.Blocks[1].Text.Text, "• 위키 「a」: "+tt.want+" [1]"; got != want {
+				t.Errorf("카드 문장 = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestLookDropsRequestWords(t *testing.T) {
 	long := strings.Repeat("가", 501)
 	for name, tt := range map[string]struct{ text, want string }{
