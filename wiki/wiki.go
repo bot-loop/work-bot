@@ -40,6 +40,12 @@ var requestWords = []string{
 var (
 	repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
 	revPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+	// linkPattern은 백틱 안의 글($1)과 [[이름]], [[이름|표시]], [[이름#절]]($2)을 찾는다.
+	// 발췌가 링크 중간에서 잘리면 닫는 괄호 자리에 …($3)가 오고, [[ 바로 뒤에서 잘리면 …($4)만 남는다.
+	// 공백으로 시작하는 [[ -f x ]]는 링크가 아니다.
+	linkPattern = regexp.MustCompile("(`[^`]*`)|" +
+		`\[\[([^\[\]|#\s][^\[\]|#]*?)(?:[|#][^\[\]]*?)?(?:\]\]|\]?(…)$)|\[\[(…)$`)
 )
 
 // Config는 검색에 쓸 체크아웃이다.
@@ -196,7 +202,7 @@ func (w *Wiki) draft(hits []hit) (card.Draft, error) {
 		if h.Heading != "" {
 			where += " 「" + h.Heading + "」 절"
 		}
-		d.Verified = append(d.Verified, card.Claim{Text: where + ": " + h.Snippet, EvidenceIDs: []string{id}})
+		d.Verified = append(d.Verified, card.Claim{Text: where + ": " + linkPattern.ReplaceAllString(h.Snippet, "${1}${2}${3}${4}"), EvidenceIDs: []string{id}})
 	}
 	return d, nil
 }
