@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bot-loop/work-bot/bot"
 	"github.com/bot-loop/work-bot/card"
@@ -20,6 +21,12 @@ type fake struct {
 	Code   int    `json:"code"`
 	Stdout string `json:"stdout"`
 }
+
+// Code가 hang인 가짜 검색기는 hangFor 동안 응답하지 않는다. hangFor는 상한이 없어도 테스트가 끝나도록 둔 값이다.
+const (
+	hang    = -1
+	hangFor = 10 * time.Second
+)
 
 type call struct {
 	Args []string `json:"args"`
@@ -49,6 +56,9 @@ func search() int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 99
+	}
+	if f.Code == hang {
+		time.Sleep(hangFor)
 	}
 	_, _ = os.Stdout.WriteString(f.Stdout)
 	return f.Code
@@ -227,6 +237,25 @@ func TestLookCannotRun(t *testing.T) {
 	cancel()
 	if _, err := w.Look(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLookTimeout(t *testing.T) {
+	w, dir := newWiki(t, fake{hang, ""})
+	if w.timeout != 20*time.Second {
+		t.Errorf("기본 상한 = %v", w.timeout)
+	}
+	w.timeout = 100 * time.Millisecond
+	start := time.Now()
+	d, err := w.Look(context.Background(), map[string]string{"query": "질문"})
+	if !errors.Is(err, context.DeadlineExceeded) || !reflect.DeepEqual(d, card.Draft{}) {
+		t.Errorf("draft = %+v, err = %v", d, err)
+	}
+	if elapsed := time.Since(start); elapsed >= hangFor {
+		t.Errorf("검색기를 %v 동안 기다림", elapsed)
+	}
+	if err != nil && strings.Contains(err.Error(), dir) {
+		t.Errorf("오류에 체크아웃 경로가 있음: %v", err)
 	}
 }
 
