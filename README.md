@@ -74,7 +74,7 @@
 
 ## 다른 저장소와 연결
 
-- `bot-record`: 실행마다 `record.Span`(`bot.channel_id`, `bot.thread_id`, `bot.event_id`, `bot.trigger`)을 남기고 봇 ID를 `reconcile` 기대 목록에 등록한다. 방 단위 합산 상한은 모든 봇의 `bot.trigger=interject` 기록을 집계한다
+- `bot-record`: 실행마다 `record.Span`(`bot.channel_id`, `bot.thread_id`, `bot.event_id`, `bot.trigger`)을 남긴다. 대사 기대 목록은 bot-runtime의 `reconcile-expect`가 `bots/work-bot/bot.yaml`에서 만든다. 방 단위 합산 상한은 모든 봇의 `bot.trigger=interject` 기록을 집계한다
 - `bot-approval`: 쓰기가 필요한 버튼은 `record.ProposedAction`으로 넘긴다. 버튼 콜백 수신처는 이 저장소 이슈 #2에서 결정한다
 - `llm-wiki`: 지식 질문 분기의 읽기 전용 조회 대상
 - `bot-guard`: 코딩 에이전트 샌드박스와 읽기 전용 도구 프록시, 승인된 버튼 동작의 실행기
@@ -190,7 +190,8 @@ go test -race ./...
 - `slackevent/`, `route/`: 합성 이벤트와 가짜 `ThreadReader`로 `go test -race ./...` 확인
 - `card/`: 합성 입력과 `card/testdata`의 카드 JSON 스냅샷으로 `go test -race ./...` 확인
 - `bot/`, `runrecord/`, `cmd/workbot/`: 가짜 조회와 합성 입력 파일로 `go test -race ./...`, `workbot replay` 실행 확인
-- 못 함: 관문 → 워커 → 게시기로 이어지는 실행(bot-loop/bot-runtime#37), 실제 이슈·위키 조회 결과로 만든 카드, 기록 대사(bot-loop/bot-runtime#30)
+- 못 함: 관문 → 워커 → 게시기로 이어지는 실행(bot-loop/bot-runtime#37), 실제 이슈·위키 조회 결과로 만든 카드
+- 못 함: 실제 실행의 기록 대사. bot-runtime의 `bots/work-bot/bot.yaml`은 등록했고 `enabled: false`라 아직 실행이 없음. bot-loop/bot-runtime#37이 처리기를 연결한 뒤 확인
 - 못 함: Slack 화면에 보이는 모양과 3000자를 세는 단위. 실제 게시는 bot-loop/bot-runtime#28, bot-loop/bot-runtime#37에서 확인
 - 못 함: 근거가 문장 내용을 뒷받침하는지. 근거가 있는지만 봄
 - 못 함: 실제 스레드 조회(`conversations.replies`). `ThreadReader`는 테스트용 가짜 구현만 있음
