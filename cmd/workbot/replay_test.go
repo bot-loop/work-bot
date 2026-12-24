@@ -204,12 +204,18 @@ func TestReplaySpanWriteFailure(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(out, "spans.jsonl"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr := runReplay(context.Background(), replayArgs(out, nil))
-	if code != exitRecord || stdout != "" || !strings.Contains(stderr, "기록 저장") {
-		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+	// 답한 스레드는 카드가 없어 뒤이은 카드 저장이 실패를 대신 잡아 주지 않는다.
+	for _, thread := range []string{"thread_open.json", "thread_answered.json"} {
+		t.Run(thread, func(t *testing.T) {
+			code, stdout, stderr := runReplay(context.Background(),
+				replayArgs(out, map[string]string{"--thread": "testdata/" + thread}))
+			if code != exitRecord || stdout != "" || !strings.Contains(stderr, "기록 저장") {
+				t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			assertNoFile(t, filepath.Join(out, "card.json"))
+			assertNoFile(t, filepath.Join(out, "card.json.tmp"))
+		})
 	}
-	assertNoFile(t, filepath.Join(out, "card.json"))
-	assertNoFile(t, filepath.Join(out, "card.json.tmp"))
 }
 
 func TestReplayUsage(t *testing.T) {
