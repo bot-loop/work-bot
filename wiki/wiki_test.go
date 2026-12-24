@@ -181,6 +181,8 @@ func TestLookStripsLinkBrackets(t *testing.T) {
 		"shell_test":      {`if [[ -f go.mod ]]; then`, `if [[ -f go.mod ]]; then`},
 		"single_brackets": {"근거는 [52]와 [공식]…", "근거는 [52]와 [공식]…"},
 		"unclosed":        {"여는 표기 [[ 뒤에 설명…", "여는 표기 [[ 뒤에 설명…"},
+		"name_mid_line":   {"여는 표기 [[이름… 뒤에도 설명", "여는 표기 [[이름… 뒤에도 설명"},
+		"open_mid_line":   {"여는 표기 [[… 뒤에도 설명", "여는 표기 [[… 뒤에도 설명"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data, err := json.Marshal([]hit{{Path: "wiki/a.md", Title: "a", Snippet: tt.snippet}})
@@ -201,6 +203,25 @@ func TestLookStripsLinkBrackets(t *testing.T) {
 				t.Errorf("카드 문장 = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// 카드에 싣는 제목과 절의 위키 링크도 문서 이름만 남긴다.
+func TestLookStripsLinkBracketsInTitleAndHeading(t *testing.T) {
+	data, err := json.Marshal([]hit{{Path: "wiki/a.md", Title: "[[격리 실행]] 정리", Heading: "[[코드 리뷰|리뷰]] 결과", Snippet: "찾은 줄"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := newWiki(t, fake{0, string(data)})
+	d, err := w.Look(context.Background(), map[string]string{"query": "질문"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.Evidence[0].Label, "격리 실행 정리"; got != want {
+		t.Errorf("근거 이름 = %q, want %q", got, want)
+	}
+	if got, want := d.Verified[0].Text, "위키 「격리 실행 정리」 「코드 리뷰 결과」 절: 찾은 줄"; got != want {
+		t.Errorf("확인한 것 = %q, want %q", got, want)
 	}
 }
 

@@ -184,6 +184,11 @@ func (w *Wiki) search(ctx context.Context, q string) ([]hit, error) {
 	return nil, fmt.Errorf("위키 검색의 종료 코드 %d와 결과 %d건이 어긋남", code, len(hits))
 }
 
+// plain은 위키 링크의 대괄호를 벗기고 문서 이름만 남긴다.
+func plain(s string) string {
+	return linkPattern.ReplaceAllString(s, "${1}${2}${3}${4}")
+}
+
 // draft는 확인한 것을 「문서에 그 줄이 있음」까지만 적는다.
 func (w *Wiki) draft(hits []hit) (card.Draft, error) {
 	d := card.Draft{Unverified: []string{unverified}}
@@ -198,16 +203,17 @@ func (w *Wiki) draft(hits []hit) (card.Draft, error) {
 			parts[i] = url.PathEscape(p)
 		}
 		id := "doc:github/" + w.c.Repo + "/" + h.Path
+		title := plain(h.Title)
 		d.Evidence = append(d.Evidence, card.Evidence{
 			ID:    id,
-			Label: h.Title,
+			Label: title,
 			URL:   "https://github.com/" + w.c.Repo + "/blob/" + w.c.Rev + "/" + strings.Join(parts, "/"),
 		})
-		where := "위키 「" + h.Title + "」"
+		where := "위키 「" + title + "」"
 		if h.Heading != "" {
-			where += " 「" + h.Heading + "」 절"
+			where += " 「" + plain(h.Heading) + "」 절"
 		}
-		d.Verified = append(d.Verified, card.Claim{Text: where + ": " + linkPattern.ReplaceAllString(h.Snippet, "${1}${2}${3}${4}"), EvidenceIDs: []string{id}})
+		d.Verified = append(d.Verified, card.Claim{Text: where + ": " + plain(h.Snippet), EvidenceIDs: []string{id}})
 	}
 	return d, nil
 }
