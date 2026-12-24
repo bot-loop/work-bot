@@ -24,6 +24,7 @@ import (
 
 const (
 	timeout       = 20 * time.Second
+	waitDelay     = time.Second // 검색이 끝나거나 상한에 걸린 뒤 표준 출력이 닫히기를 기다리는 시간
 	maxOutput     = 1 << 20
 	maxQueryRunes = 500
 	maxHits       = 3
@@ -143,6 +144,7 @@ func (w *Wiki) search(ctx context.Context, q string) ([]hit, error) {
 		filepath.Join(w.c.Dir, "tools", "search.py"), "--json", "--limit", fmt.Sprint(maxHits), "--", q)
 	cmd.Dir = w.c.Dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin"} // 부모의 비밀값을 넘기지 않는다
+	cmd.WaitDelay = waitDelay                // 자식이 표준 출력을 쥐고 남으면 Run이 상한 뒤에도 끝나지 않는다
 	out := &capped{}
 	cmd.Stdout = out
 	err := cmd.Run()
@@ -151,6 +153,9 @@ func (w *Wiki) search(ctx context.Context, q string) ([]hit, error) {
 	}
 	if out.over {
 		return nil, errors.New("위키 검색의 출력이 상한을 넘음")
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil, fmt.Errorf("위키 검색이 끝난 뒤에도 출력이 닫히지 않음: %w", err)
 	}
 	code := 0
 	if err != nil {
