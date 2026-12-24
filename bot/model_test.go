@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bot-loop/work-bot/card"
@@ -183,24 +184,28 @@ func TestHandleClassifierConfig(t *testing.T) {
 	}
 }
 
+// 기한 테스트는 synctest의 가짜 시계를 쓴다. 가짜 시계는 모든 고루틴이 막혀야 흘러서
+// 장비가 느려도 가짜 모델이 ctx를 기다리기 전에는 기한이 지나지 않는다.
 func TestHandleClassifyDeadline(t *testing.T) {
-	for status, newContext := range map[string]func() (context.Context, context.CancelFunc){
-		Timeout: func() (context.Context, context.CancelFunc) {
-			return context.WithTimeout(context.Background(), 50*time.Millisecond)
-		},
-		Failure: func() (context.Context, context.CancelFunc) {
-			ctx, cancel := context.WithCancel(context.Background())
-			time.AfterFunc(50*time.Millisecond, cancel)
-			return ctx, cancel
-		},
-	} {
-		ctx, cancel := newContext()
-		res, err := newModelBot(t, &fakeClassifier{wait: true}, nil).Handle(ctx, event(unmatched))
-		cancel()
-		if err == nil || res.Status != status || res.Card != nil || len(res.Calls) != 1 {
-			t.Errorf("%s: res = %+v, err = %v", status, res, err)
+	synctest.Test(t, func(t *testing.T) {
+		for status, newContext := range map[string]func() (context.Context, context.CancelFunc){
+			Timeout: func() (context.Context, context.CancelFunc) {
+				return context.WithTimeout(context.Background(), 50*time.Millisecond)
+			},
+			Failure: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(context.Background())
+				time.AfterFunc(50*time.Millisecond, cancel)
+				return ctx, cancel
+			},
+		} {
+			ctx, cancel := newContext()
+			res, err := newModelBot(t, &fakeClassifier{wait: true}, nil).Handle(ctx, event(unmatched))
+			cancel()
+			if err == nil || res.Status != status || res.Card != nil || len(res.Calls) != 1 {
+				t.Errorf("%s: res = %+v, err = %v", status, res, err)
+			}
 		}
-	}
+	})
 }
 
 var agentRef = model.Ref{Provider: "example-provider", Name: "example-agent-model"}
@@ -282,12 +287,14 @@ func TestHandleDelegates(t *testing.T) {
 }
 
 func TestHandleDelegateDeadline(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	b := newModelBot(t, codeGuess(), nil)
-	b.Agent = &fakeDelegate{ref: agentRef, wait: true}
-	res, err := b.Handle(ctx, event(unmatched))
-	if err == nil || res.Status != Timeout || res.Card != nil || len(res.Calls) != 2 {
-		t.Errorf("res = %+v, err = %v", res, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		b := newModelBot(t, codeGuess(), nil)
+		b.Agent = &fakeDelegate{ref: agentRef, wait: true}
+		res, err := b.Handle(ctx, event(unmatched))
+		if err == nil || res.Status != Timeout || res.Card != nil || len(res.Calls) != 2 {
+			t.Errorf("res = %+v, err = %v", res, err)
+		}
+	})
 }
