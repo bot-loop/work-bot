@@ -45,7 +45,7 @@
 | `model/` | 모델 신원, 호출 기록, 데이터 범위 검사 | 있음 |
 | `classify/` | 분류 요청 구성과 응답 검사. 제공자 연결은 bot-loop/bot-runtime#25 | 있음 |
 | `feedback/` | 실행 기록 읽기, 판정(Score) 저장, 비율 계산 | 있음 |
-| `recheck/` | 재채점 목록 구성, 버튼·반응 본문의 Score 변환. 예약 실행과 게시는 bot-loop/bot-runtime#31, bot-loop/bot-runtime#28 | 있음 |
+| `recheck/` | 재채점 목록 구성, 버튼·반응 본문의 Score 변환. 게시는 bot-loop/bot-runtime#28 | 있음 |
 | `report/` | 주간 집계와 보고 글 | 있음 |
 | `wiki/` | llm-wiki 검색을 답 카드 초안으로 바꿈 | 있음 |
 | `agent/` | 코드 질문 위임과 답 검사. 샌드박스 실행은 bot-loop/bot-runtime#27 | 있음 |
@@ -201,7 +201,7 @@ go test -race ./...
 - `report/`: 합성 실행 기록과 합성 판정을 고정 보고와 바이트 단위로 비교하는 `go test -race ./...`, `workbot report` 실행 확인
 - 못 함: 실제 한 주의 보고. 실제 방의 실행과 판정이 있어야 함(이슈 #14)
 - 못 함: 사람이 눈에 띄는 답만 판정해서 생기는 치우침. 보고는 판정 수를 함께 적을 뿐 보정하지 않음
-- 못 함: 실제 방에 목록을 게시하고 버튼과 반응을 받는 것(bot-loop/bot-runtime#28, bot-loop/bot-runtime#31, bot-loop/bot-runtime#33). Slack 화면에 보이는 모양과 피부색이 붙은 반응 이름의 실제 형식
+- 못 함: 실제 방에 목록을 게시하고 버튼과 반응을 받는 것(bot-loop/bot-runtime#28, bot-loop/bot-runtime#33). Slack 화면에 보이는 모양과 피부색이 붙은 반응 이름의 실제 형식
 - 못 함: 사람들이 도움됨과 채택을 구분해서 누르는지. 누르지 않으면 표본이 없음
 - 못 함: 실제 분류 모델의 응답, 지연, 비용. 제공자와 모델은 bot-loop/bot-runtime#25 뒤에 사람이 정함
 - 못 함: 모델이 적은 확신이 실제 정답률과 맞는지. 문턱 0.8은 측정값이 아님
