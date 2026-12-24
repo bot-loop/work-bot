@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -23,9 +24,11 @@ type fake struct {
 }
 
 // Code가 hang인 가짜 검색기는 hangFor 동안 응답하지 않는다. hangFor는 상한이 없어도 테스트가 끝나도록 둔 값이다.
+// 작업 디렉터리에 leaveChild 파일이 있으면 가짜 검색기는 표준 출력을 쥔 채 hangFor 동안 남는 자식을 만든다.
 const (
-	hang    = -1
-	hangFor = 10 * time.Second
+	hang       = -1
+	hangFor    = 10 * time.Second
+	leaveChild = "leave-child"
 )
 
 type call struct {
@@ -33,8 +36,12 @@ type call struct {
 	Env  []string `json:"env"`
 }
 
-// TestMain은 첫 인자가 -I이면 가짜 검색기로 동작한다.
+// TestMain은 첫 인자가 -I이면 가짜 검색기로, leaveChild이면 그 자식으로 동작한다.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == leaveChild {
+		time.Sleep(hangFor)
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "-I" {
 		os.Exit(search())
 	}
@@ -47,6 +54,12 @@ func search() int {
 	if err == nil {
 		err = json.Unmarshal(data, &f)
 	}
+	if _, statErr := os.Stat(leaveChild); err == nil && statErr == nil {
+		child := exec.Command(os.Args[0], leaveChild)
+		child.Stdout = os.Stdout
+		err = child.Start()
+	}
+	// call.json은 자식을 만든 뒤에 쓴다. 이 파일이 있으면 자식도 떠 있다.
 	if err == nil {
 		data, err = json.Marshal(call{os.Args[1:], os.Environ()})
 	}
@@ -293,6 +306,40 @@ func TestLookTimeout(t *testing.T) {
 	}
 	if err != nil && strings.Contains(err.Error(), dir) {
 		t.Errorf("오류에 체크아웃 경로가 있음: %v", err)
+	}
+}
+
+// 검색기의 자식이 표준 출력을 쥐고 남아도 자식이 끝날 때까지 기다리지 않는다.
+func TestLookLeftoverChild(t *testing.T) {
+	for name, tt := range map[string]struct {
+		f    fake
+		want error
+	}{
+		"killed": {fake{hang, ""}, context.DeadlineExceeded},
+		"exited": {fake{0, hits("wiki/a.md")}, exec.ErrWaitDelay},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, dir := newWiki(t, tt.f)
+			if err := os.WriteFile(filepath.Join(dir, leaveChild), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tt.f.Code == hang {
+				w.timeout = 2 * time.Second // 자식을 만들 시간은 남긴다
+			}
+			start := time.Now()
+			d, err := w.Look(context.Background(), map[string]string{"query": "질문"})
+			elapsed := time.Since(start)
+			readCall(t, dir)
+			if !errors.Is(err, tt.want) || !reflect.DeepEqual(d, card.Draft{}) {
+				t.Errorf("draft = %+v, err = %v", d, err)
+			}
+			if elapsed >= hangFor {
+				t.Errorf("검색기의 자식을 %v 동안 기다림", elapsed)
+			}
+			if err != nil && strings.Contains(err.Error(), dir) {
+				t.Errorf("오류에 체크아웃 경로가 있음: %v", err)
+			}
+		})
 	}
 }
 
